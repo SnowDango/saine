@@ -5,6 +5,26 @@ import { t } from "~lib/i18n"
 const MIN_PREVIEW_PX = 88
 const MAX_PREVIEW_PX = 240
 
+/** PR 用パネルに付ける属性。値はパネルごとの一意キー */
+const PANEL_ATTR = "data-vdp-panel"
+/** パネルを挿入したファイルコンテナに付ける属性。値は対応するパネルのキー */
+const PANEL_REF_ATTR = "data-vdp-panel-ref"
+/** blob ページ用パネルに付ける属性。値は表示しているファイルのキー */
+const BLOB_PANEL_ATTR = "data-vdp-blob-panel"
+
+/**
+ * プレビューの背景テーマ。意図的に固定色（GitHub のテーマに関係なく light / dark を確認するため）。
+ * fg は解決できない色（currentColor）を描くときの前景色。
+ */
+interface PreviewTheme {
+  bg: string
+  border: string
+  fg: string
+}
+
+const LIGHT: PreviewTheme = { bg: "#ffffff", border: "#d0d7de", fg: "#1f2328" }
+const DARK: PreviewTheme = { bg: "#0d1117", border: "#30363d", fg: "#e6edf3" }
+
 // ─── SVG id uniquification ────────────────────────────────────────────────────
 
 function escapeRegExp(text: string): string {
@@ -67,47 +87,55 @@ function uniquifySvgIds(svgHtml: string, scope: string): string {
 
 // ─── Element builders ─────────────────────────────────────────────────────────
 
+/** SVG 文字列からルート `<svg ...>` 開始タグの属性値を取り出す（子要素の属性は見ない） */
+function svgRootAttr(svgHtml: string, name: string): string | null {
+  const root = svgHtml.match(/<svg\b[^>]*>/)
+  if (!root) return null
+  const m = root[0].match(new RegExp(`\\s${name}=["']([^"']*)["']`))
+  return m ? m[1] : null
+}
+
+/** SVG の width / height（Vector Drawable では dp 値）を返す */
+function parseSvgSize(svgHtml: string): { w: number; h: number } | null {
+  const w = parseFloat(svgRootAttr(svgHtml, "width") ?? "")
+  const h = parseFloat(svgRootAttr(svgHtml, "height") ?? "")
+  return w > 0 && h > 0 ? { w, h } : null
+}
+
+/**
+ * 表示用の縦横比を返す。Android は viewport を width / height に引き伸ばすので width / height を優先し、
+ * なければ viewBox を使う。
+ */
 function parseSvgAspectRatio(svgHtml: string): { w: number; h: number } | null {
-  const vbMatch = svgHtml.match(/viewBox=["']([^"']+)["']/)
-  if (vbMatch) {
-    const parts = vbMatch[1].trim().split(/[\s,]+/)
-    if (parts.length === 4) {
-      const w = parseFloat(parts[2])
-      const h = parseFloat(parts[3])
-      if (w > 0 && h > 0) return { w, h }
-    }
-  }
-  const wMatch = svgHtml.match(/\bwidth=["'](\d+(?:\.\d+)?)["']/)
-  const hMatch = svgHtml.match(/\bheight=["'](\d+(?:\.\d+)?)["']/)
-  if (wMatch && hMatch) {
-    const w = parseFloat(wMatch[1])
-    const h = parseFloat(hMatch[1])
+  const size = parseSvgSize(svgHtml)
+  if (size) return size
+  const parts = (svgRootAttr(svgHtml, "viewBox") ?? "").trim().split(/[\s,]+/)
+  if (parts.length === 4) {
+    const w = parseFloat(parts[2])
+    const h = parseFloat(parts[3])
     if (w > 0 && h > 0) return { w, h }
   }
   return null
 }
 
+/** dp サイズの表示要素を作る。width / height がなければ null */
+function makeDimsLabel(svgHtml: string, extraCss = ""): HTMLElement | null {
+  const size = parseSvgSize(svgHtml)
+  if (!size) return null
+  const el = document.createElement("div")
+  el.textContent = `W: ${Math.round(size.w)}dp | H: ${Math.round(size.h)}dp`
+  el.style.cssText = [
+    "font-size:11px;",
+    "color:var(--fgColor-muted,var(--color-fg-muted,#656d76));",
+    extraCss,
+  ].join("")
+  return el
+}
 
 function calcSvgBoxDims(svgHtml: string, maxBoxWidth: number): { w: number; h: number } {
   const aspect = parseSvgAspectRatio(svgHtml)
   const ratio = aspect ? aspect.w / aspect.h : 1
   let svgW: number, svgH: number
-  if (ratio >= 1) {
-    svgW = Math.min(maxBoxWidth, MAX_PREVIEW_PX * ratio)
-    svgH = Math.round(svgW / ratio)
-  } else {
-    svgH = Math.min(MAX_PREVIEW_PX, maxBoxWidth / ratio)
-    svgW = Math.round(svgH * ratio)
-  }
-  return { w: Math.max(svgW, MIN_PREVIEW_PX), h: Math.max(svgH, MIN_PREVIEW_PX) }
-}
-
-function makeSvgBox(svgHtml: string, bg: string, border: string, scope: string, maxBoxWidth: number): HTMLElement {
-  const aspect = parseSvgAspectRatio(svgHtml)
-  const ratio = aspect ? aspect.w / aspect.h : 1
-
-  let svgW: number
-  let svgH: number
   if (ratio >= 1) {
     // wider or square: fill available width, compute height
     svgW = Math.min(maxBoxWidth, MAX_PREVIEW_PX * ratio)
@@ -117,14 +145,17 @@ function makeSvgBox(svgHtml: string, bg: string, border: string, scope: string, 
     svgH = Math.min(MAX_PREVIEW_PX, maxBoxWidth / ratio)
     svgW = Math.round(svgH * ratio)
   }
-  svgW = Math.max(svgW, MIN_PREVIEW_PX)
-  svgH = Math.max(svgH, MIN_PREVIEW_PX)
+  return { w: Math.max(svgW, MIN_PREVIEW_PX), h: Math.max(svgH, MIN_PREVIEW_PX) }
+}
+
+function makeSvgBox(svgHtml: string, theme: PreviewTheme, scope: string, maxBoxWidth: number): HTMLElement {
+  const { w: svgW, h: svgH } = calcSvgBoxDims(svgHtml, maxBoxWidth)
 
   const box = document.createElement("div")
   box.style.cssText = `
     width:${svgW}px;height:${svgH}px;
     display:flex;align-items:center;justify-content:center;
-    background:${bg};border:1px solid ${border};
+    background:${theme.bg};border:1px solid ${theme.border};color:${theme.fg};
     border-radius:6px;overflow:hidden;flex-shrink:0;
   `
   box.innerHTML = uniquifySvgIds(svgHtml, scope)
@@ -193,8 +224,8 @@ function makeColumn(
   boxes.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;justify-content:center;align-items:center;"
   if (forcedBoxH) boxes.style.minHeight = `${forcedBoxH}px`
   if (svgHtml) {
-    boxes.appendChild(makeSvgBox(svgHtml, "#ffffff", "#d0d7de", `${renderKey}_light`, maxBoxWidth))
-    boxes.appendChild(makeSvgBox(svgHtml, "#0d1117", "#30363d", `${renderKey}_dark`, maxBoxWidth))
+    boxes.appendChild(makeSvgBox(svgHtml, LIGHT, `${renderKey}_light`, maxBoxWidth))
+    boxes.appendChild(makeSvgBox(svgHtml, DARK, `${renderKey}_dark`, maxBoxWidth))
   } else {
     boxes.appendChild(makeEmptyBox(emptyLabel, forcedBoxH))
     boxes.appendChild(makeEmptyBox(emptyLabel, forcedBoxH))
@@ -207,22 +238,56 @@ function makeColumn(
     "color:var(--fgColor-muted,var(--color-fg-muted,#656d76));",
   ].join("")
   col.appendChild(hint)
-  const srcDims = svgHtml ? parseSvgAspectRatio(svgHtml) : null
-  if (srcDims) {
-    const dimsEl = document.createElement("div")
-    dimsEl.textContent = `W: ${Math.round(srcDims.w)}dp | H: ${Math.round(srcDims.h)}dp`
-    dimsEl.style.cssText = [
-      "font-size:11px;",
-      "color:var(--fgColor-muted,var(--color-fg-muted,#656d76));",
-    ].join("")
-    col.appendChild(dimsEl)
-  }
+  const dimsEl = svgHtml ? makeDimsLabel(svgHtml) : null
+  if (dimsEl) col.appendChild(dimsEl)
   return col
 }
 
-// ─── Public API ───────────────────────────────────────────────────────────────
+/** diff から一部だけ復元したプレビューであることを示す警告バー */
+function makeIncompleteNotice(): HTMLElement {
+  const el = document.createElement("div")
+  el.setAttribute("data-vdp-incomplete", "1")
+  el.textContent = t("diffTruncated")
+  el.style.cssText = [
+    "padding:6px 16px;font-size:12px;",
+    "color:var(--fgColor-attention,var(--color-attention-fg,#9a6700));",
+    "background:var(--bgColor-attention-muted,var(--color-attention-subtle,#fff8c5));",
+    "border-bottom:1px solid var(--borderColor-default,var(--color-border-default,#d0d7de));",
+  ].join("")
+  return el
+}
+
+// ─── Panel insertion / removal ────────────────────────────────────────────────
 
 let panelRenderSeq = 0
+
+/**
+ * パネルをファイルコンテナに対応づけて挿入する。
+ * /changes ビューではコンテナ自身が diff 本体なのでパネルはコンテナの外（直前）に入る。
+ * そのため、コンテナにパネルのキーを記録し、削除時はキーで探す。
+ * 既に挿入済みのパネルがあれば先に取り除くので、同じコンテナに二重に挿入されない。
+ */
+function insertPanel(container: Element, diffContent: HTMLElement | null, panel: HTMLElement, key: string): void {
+  removePanel(container, null)
+  panel.setAttribute(PANEL_ATTR, key)
+  container.setAttribute(PANEL_REF_ATTR, key)
+
+  if (diffContent?.parentElement) {
+    // GitHub がコンテナを差し替えた場合に残った古いパネルを取り除く
+    const prev = diffContent.previousElementSibling
+    if (prev?.hasAttribute(PANEL_ATTR)) prev.remove()
+    diffContent.parentElement.insertBefore(panel, diffContent)
+    return
+  }
+  const header = container.querySelector(".file-header")
+  if (header) {
+    header.insertAdjacentElement("afterend", panel)
+    return
+  }
+  container.appendChild(panel)
+}
+
+// ─── Public API ───────────────────────────────────────────────────────────────
 
 /**
  * プレビューパネルを生成し、指定したコンテナの diff コンテンツの前に挿入する。
@@ -238,7 +303,6 @@ export function renderPanel(
 
   const panel = document.createElement("div")
   const panelKey = `vdp_panel_${panelRenderSeq++}`
-  panel.setAttribute("data-vdp-panel", "1")
   panel.style.cssText = [
     "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;",
     "border-bottom:1px solid var(--borderColor-default,var(--color-border-default,#d0d7de));",
@@ -283,6 +347,7 @@ export function renderPanel(
   })
   headerBar.appendChild(toggleBtn)
   panel.appendChild(headerBar)
+  if (!data.isComplete) panel.appendChild(makeIncompleteNotice())
 
   // ── Body ──
   const body = document.createElement("div")
@@ -370,12 +435,7 @@ export function renderPanel(
 
   // Insert panel first so we can measure the accurate width synchronously
   panel.appendChild(body)
-  const anchor = diffContent ?? container.querySelector(".file-header")
-  if (anchor?.parentElement) {
-    anchor.parentElement.insertBefore(panel, anchor)
-  } else {
-    container.appendChild(panel)
-  }
+  insertPanel(container, diffContent, panel, panelKey)
 
   // Measure accurate width after DOM insertion and build once
   const panelWidth = panel.getBoundingClientRect().width
@@ -387,11 +447,38 @@ export function renderPanel(
 }
 
 /**
- * コンテナ内のプレビューパネルを削除し、元の diff 表示を復元する。
+ * コンテナに対応するプレビューパネルを削除し、元の diff 表示を復元する。
+ * パネルがコンテナの外（/changes ビュー）にあっても、記録したキーで探して削除する。
  */
 export function removePanel(container: Element, diffContent: HTMLElement | null): void {
-  container.querySelectorAll("[data-vdp-panel]").forEach((p) => p.remove())
+  const key = container.getAttribute(PANEL_REF_ATTR)
+  if (key) {
+    document.querySelectorAll(`[${PANEL_ATTR}="${key}"]`).forEach((p) => p.remove())
+    container.removeAttribute(PANEL_REF_ATTR)
+  }
+  container.querySelectorAll(`[${PANEL_ATTR}]`).forEach((p) => p.remove())
   if (diffContent) diffContent.style.display = ""
+}
+
+/**
+ * コンテナに挿入したパネルがまだページにあるかを返す。
+ * パネルを挿入していない（処理中・描画対象外）コンテナでは null を返す。
+ */
+export function hasPanel(container: Element): boolean | null {
+  const key = container.getAttribute(PANEL_REF_ATTR)
+  if (!key) return null
+  return document.querySelector(`[${PANEL_ATTR}="${key}"]`) !== null
+}
+
+/**
+ * 対応するファイルコンテナがページから消えたパネルを削除する。
+ * GitHub が diff を再描画してコンテナを差し替えたときに、古いパネルが残らないようにする。
+ */
+export function removeOrphanPanels(): void {
+  document.querySelectorAll<HTMLElement>(`[${PANEL_ATTR}]`).forEach((panel) => {
+    const key = panel.getAttribute(PANEL_ATTR)
+    if (!key || !document.querySelector(`[${PANEL_REF_ATTR}="${key}"]`)) panel.remove()
+  })
 }
 
 // ─── Blob single-file preview ─────────────────────────────────────────────────
@@ -399,17 +486,34 @@ export function removePanel(container: Element, diffContent: HTMLElement | null)
 const MAX_BLOB_PX = 480
 
 /**
+ * blob ページのプレビューパネルを削除する。exceptKey を指定すると、そのファイルのパネルだけ残す。
+ * SPA 遷移で別のファイルを開いたときに古いプレビューが残らないようにする。
+ */
+export function removeBlobPanels(exceptKey: string | null = null): void {
+  document.querySelectorAll<HTMLElement>(`[${BLOB_PANEL_ATTR}]`).forEach((panel) => {
+    if (exceptKey === null || panel.getAttribute(BLOB_PANEL_ATTR) !== exceptKey) panel.remove()
+  })
+}
+
+/**
  * blob ページ用の大きめシングルビューパネルを生成し、anchor 要素の指定位置に挿入する。
  * - "afterend"   : anchor の直後（最終コミットボックスの下）
  * - "beforebegin": anchor の直前（フォールバック用）
+ * fileKey は表示しているファイルを識別するキーで、{@link removeBlobPanels} で使う。
  *
  * GitHub Primer の CSS カスタムプロパティを使用してライト/ダークモードに自動対応する。
  */
-export function renderBlobPanel(anchor: Element, svgHtml: string, position: InsertPosition = "afterend"): void {
+export function renderBlobPanel(
+  anchor: Element,
+  svgHtml: string,
+  fileKey: string,
+  position: InsertPosition = "afterend"
+): void {
   const seq = panelRenderSeq++
+  removeBlobPanels()
 
   const panel = document.createElement("div")
-  panel.setAttribute("data-vdp-panel", "1")
+  panel.setAttribute(BLOB_PANEL_ATTR, fileKey)
   panel.style.cssText = [
     "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;",
     "border:1px solid var(--borderColor-default,var(--color-border-default,#d0d7de));",
@@ -461,10 +565,10 @@ export function renderBlobPanel(anchor: Element, svgHtml: string, position: Inse
     row.style.cssText =
       "display:flex;flex-wrap:wrap;gap:16px;justify-content:center;align-items:flex-end;"
 
-    const mkThemeCol = (bg: string, border: string, label: string, suffix: string) => {
+    const mkThemeCol = (theme: PreviewTheme, label: string, suffix: string) => {
       const col = document.createElement("div")
       col.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:6px;"
-      col.appendChild(makeSvgBox(svgHtml, bg, border, `vdp_blob_${seq}_${suffix}`, mbw))
+      col.appendChild(makeSvgBox(svgHtml, theme, `vdp_blob_${seq}_${suffix}`, mbw))
       const lbl = document.createElement("span")
       lbl.textContent = label
       lbl.style.cssText = [
@@ -476,20 +580,12 @@ export function renderBlobPanel(anchor: Element, svgHtml: string, position: Inse
     }
 
     // light / dark の SVG プレビューは意図的に固定色（テーマ確認用）
-    row.appendChild(mkThemeCol("#ffffff", "#d0d7de", "light", "l"))
-    row.appendChild(mkThemeCol("#0d1117", "#30363d", "dark", "d"))
+    row.appendChild(mkThemeCol(LIGHT, "light", "l"))
+    row.appendChild(mkThemeCol(DARK, "dark", "d"))
     body.appendChild(row)
 
-    const dims = parseSvgAspectRatio(svgHtml)
-    if (dims) {
-      const d = document.createElement("div")
-      d.textContent = `W: ${Math.round(dims.w)}dp | H: ${Math.round(dims.h)}dp`
-      d.style.cssText = [
-        "text-align:center;font-size:11px;margin-top:8px;",
-        "color:var(--fgColor-muted,var(--color-fg-muted,#656d76));",
-      ].join("")
-      body.appendChild(d)
-    }
+    const dims = makeDimsLabel(svgHtml, "text-align:center;margin-top:8px;")
+    if (dims) body.appendChild(dims)
   }
 
   panel.appendChild(body)
@@ -510,12 +606,12 @@ export function renderBlobPanel(anchor: Element, svgHtml: string, position: Inse
 
 const SELECTOR_BOX_PX = 96
 
-function makeImageBox(url: string, bg: string, border: string): HTMLElement {
+function makeImageBox(url: string, theme: PreviewTheme): HTMLElement {
   const box = document.createElement("div")
   box.style.cssText = [
     `width:${SELECTOR_BOX_PX}px;height:${SELECTOR_BOX_PX}px;`,
     "display:flex;align-items:center;justify-content:center;",
-    `background:${bg};border:1px solid ${border};`,
+    `background:${theme.bg};border:1px solid ${theme.border};`,
     "border-radius:6px;overflow:hidden;flex-shrink:0;",
   ].join("")
   const img = document.createElement("img")
@@ -549,11 +645,11 @@ function makeSelectorStateSection(
   const boxes = document.createElement("div")
   boxes.style.cssText = "display:flex;gap:8px;justify-content:center;"
   if (item.svg) {
-    boxes.appendChild(makeSvgBox(item.svg, "#ffffff", "#d0d7de", `${renderKeyPrefix}_l`, SELECTOR_BOX_PX))
-    boxes.appendChild(makeSvgBox(item.svg, "#0d1117", "#30363d", `${renderKeyPrefix}_d`, SELECTOR_BOX_PX))
+    boxes.appendChild(makeSvgBox(item.svg, LIGHT, `${renderKeyPrefix}_l`, SELECTOR_BOX_PX))
+    boxes.appendChild(makeSvgBox(item.svg, DARK, `${renderKeyPrefix}_d`, SELECTOR_BOX_PX))
   } else if (item.imageUrl) {
-    boxes.appendChild(makeImageBox(item.imageUrl, "#ffffff", "#d0d7de"))
-    boxes.appendChild(makeImageBox(item.imageUrl, "#0d1117", "#30363d"))
+    boxes.appendChild(makeImageBox(item.imageUrl, LIGHT))
+    boxes.appendChild(makeImageBox(item.imageUrl, DARK))
   } else {
     boxes.appendChild(makeEmptyBox(t("noPreview")))
     boxes.appendChild(makeEmptyBox(t("noPreview")))
@@ -561,18 +657,8 @@ function makeSelectorStateSection(
   section.appendChild(boxes)
 
   // Dimensions (SVG のみ)
-  if (item.svg) {
-    const dims = parseSvgAspectRatio(item.svg)
-    if (dims) {
-      const dimsEl = document.createElement("div")
-      dimsEl.textContent = `W: ${Math.round(dims.w)}dp | H: ${Math.round(dims.h)}dp`
-      dimsEl.style.cssText = [
-        "font-size:11px;",
-        "color:var(--fgColor-muted,var(--color-fg-muted,#656d76));",
-      ].join("")
-      section.appendChild(dimsEl)
-    }
-  }
+  const dimsEl = item.svg ? makeDimsLabel(item.svg) : null
+  if (dimsEl) section.appendChild(dimsEl)
 
   return section
 }
@@ -622,7 +708,6 @@ export function renderSelectorPanel(
   const panelKey = `vdp_sel_${panelRenderSeq++}`
 
   const panel = document.createElement("div")
-  panel.setAttribute("data-vdp-panel", "1")
   panel.style.cssText = [
     "font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;",
     "border-bottom:1px solid var(--borderColor-default,var(--color-border-default,#d0d7de));",
@@ -708,11 +793,5 @@ export function renderSelectorPanel(
   )
 
   panel.appendChild(body)
-
-  const anchor = diffContent ?? container.querySelector(".file-header")
-  if (anchor?.parentElement) {
-    anchor.parentElement.insertBefore(panel, anchor)
-  } else {
-    container.appendChild(panel)
-  }
+  insertPanel(container, diffContent, panel, panelKey)
 }

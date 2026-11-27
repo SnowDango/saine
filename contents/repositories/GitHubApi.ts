@@ -3,6 +3,9 @@
 // content script の fetch をすべて background service worker 経由で実行する。
 // background の fetch はページの DevTools コンソールに表示されないため、
 // 404 等のエラーがユーザーのコンソールを汚染しない。
+// また PAT は background だけが扱い、content script には渡さない。
+
+import type { FetchMethod } from "~lib/fetchPolicy"
 
 export interface BgFetchResult {
   ok: boolean
@@ -11,42 +14,31 @@ export interface BgFetchResult {
   data?: unknown
 }
 
+const FAILED: BgFetchResult = { ok: false, status: 0, text: "", data: null }
+
 /**
  * fetch リクエストを background service worker 経由で実行する。
- * content script から直接 fetch すると 404 等のエラーがページの DevTools コンソールに
- * 表示されてしまうため、background で実行することでコンソールへの出力を抑制する。
+ * 宛先は github.com / api.github.com の GET / HEAD に限られる（lib/fetchPolicy.ts）。
  */
-export function bgFetch(
-  url: string,
-  options?: { method?: string; headers?: Record<string, string> }
-): Promise<BgFetchResult> {
+export function bgFetch(url: string, options?: { method?: FetchMethod }): Promise<BgFetchResult> {
   return new Promise((resolve) => {
     chrome.runtime.sendMessage(
-      {
-        type: "FETCH_REQUEST",
-        url,
-        method: options?.method ?? "GET",
-        headers: options?.headers ?? {},
-      },
-      (result: BgFetchResult | undefined) =>
-        resolve(result ?? { ok: false, status: 0, text: "", data: null })
+      { type: "FETCH_REQUEST", url, method: options?.method ?? "GET" },
+      (result: BgFetchResult | undefined) => {
+        // 応答がない場合の "Unchecked runtime.lastError" を抑止する
+        void chrome.runtime.lastError
+        resolve(result ?? FAILED)
+      }
     )
   })
 }
 
-// ─── PAT storage ──────────────────────────────────────────────────────────────
-
 /**
- * chrome.storage.local から PAT を毎回読み込む（キャッシュなし）。
- * キャッシュによる古い null 返却を防ぐため意図的に都度読み込む。
+ * GitHub REST API を呼ぶ。path は `/repos/...` の形式。
+ * Accept ヘッダーと（保存されていれば）PAT による認証は background が付与する。
  */
-export async function getStoredPat(): Promise<string | null> {
-  try {
-    const result = await chrome.storage.local.get("github_pat")
-    return (result.github_pat as string | undefined) ?? null
-  } catch {
-    return null
-  }
+export function fetchGitHubApi(path: string): Promise<BgFetchResult> {
+  return bgFetch(`https://api.github.com${path}`)
 }
 
 // ─── Raw file fetch ───────────────────────────────────────────────────────────

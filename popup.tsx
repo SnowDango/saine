@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 
 import { t } from "~lib/i18n"
+import { PAT_STORAGE_KEY } from "~lib/pat"
 
 type Status = "idle" | "success" | "error" | "not-github"
 type PatStatus = "loading" | "connected" | "disconnected"
@@ -23,12 +24,12 @@ function IndexPopup() {
       if (info) setUpdateInfo(info)
     })
 
-    chrome.storage.local.get("github_pat", (result) => {
-      setPatStatus(result.github_pat ? "connected" : "disconnected")
+    chrome.storage.local.get(PAT_STORAGE_KEY, (result) => {
+      setPatStatus(result[PAT_STORAGE_KEY] ? "connected" : "disconnected")
     })
     const onStorageChange = (changes: Record<string, chrome.storage.StorageChange>) => {
-      if ("github_pat" in changes) {
-        setPatStatus(changes.github_pat.newValue ? "connected" : "disconnected")
+      if (PAT_STORAGE_KEY in changes) {
+        setPatStatus(changes[PAT_STORAGE_KEY].newValue ? "connected" : "disconnected")
       }
     }
     chrome.storage.onChanged.addListener(onStorageChange)
@@ -146,11 +147,9 @@ function IndexPopup() {
             borderRadius: 6,
             fontSize: 12,
           }}>
-          <span style={{ fontSize: 10, color: patStatus === "connected" ? "#1a7f37" : "#9a6700" }}>
-            {patStatus === "connected" ? "●" : "●"}
-          </span>
+          <span style={{ fontSize: 10, color: patStatus === "connected" ? "#1a7f37" : "#9a6700" }}>●</span>
           <span style={{ color: patStatus === "connected" ? "#1a7f37" : "#9a6700", fontWeight: 600 }}>
-            {patStatus === "connected" ? "GitHub Token: 接続済み" : "GitHub Token: 未接続"}
+            {patStatus === "connected" ? t("tokenConnected") : t("tokenDisconnected")}
           </span>
           <button
             onClick={() => chrome.runtime.openOptionsPage()}
@@ -164,7 +163,7 @@ function IndexPopup() {
               padding: "1px 4px",
               fontFamily: "inherit",
             }}>
-            {patStatus === "connected" ? "管理" : "設定 →"}
+            {patStatus === "connected" ? t("tokenManage") : t("tokenSetup")}
           </button>
         </div>
       )}

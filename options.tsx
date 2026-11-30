@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react"
 
 import { t } from "~lib/i18n"
-import { isValidPat, maskPat, PAT_CAPTURE_KEY, PAT_CAPTURE_WINDOW_MS, PAT_STORAGE_KEY } from "~lib/pat"
-
-const CLASSIC_PAT_CREATE_URL = "https://github.com/settings/tokens/new"
-const FINE_GRAINED_PAT_CREATE_URL = "https://github.com/settings/personal-access-tokens/new"
+import {
+  CLASSIC_PAT_CREATE_URL,
+  FINE_GRAINED_PAT_CREATE_URL,
+  isValidPat,
+  maskPat,
+  PAT_MESSAGE,
+  PAT_STORAGE_KEY,
+} from "~lib/pat"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -196,12 +200,14 @@ export default function OptionsPage() {
   }, [])
 
   /**
-   * トークン作成ページを開く。開く前に自動取得を一定時間だけ有効にする。
-   * 有効な間に GitHub で生成したトークンだけが pat-capture によって保存される。
+   * トークン作成ページを開く。background がタブを開き、そのタブだけを一定時間、自動取得の対象にする。
+   * 他のタブで生成したトークンは保存されない。
    */
-  const openPatCreation = async (url: string) => {
-    await chrome.storage.local.set({ [PAT_CAPTURE_KEY]: Date.now() + PAT_CAPTURE_WINDOW_MS })
-    chrome.tabs.create({ url })
+  const openPatCreation = (url: string) => {
+    chrome.runtime.sendMessage({ type: PAT_MESSAGE.START_CAPTURE, url }).catch(() => {
+      // background に届かない場合も作成ページは開く（自動保存はされないので手動で貼り付ける）
+      chrome.tabs.create({ url })
+    })
   }
 
   const disconnect = () => {

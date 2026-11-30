@@ -98,7 +98,7 @@
     "message": "Create a fine-grained token on GitHub →"
   },
   "patCaptureNote": {
-    "message": "After you click a create button, Saine automatically saves the token you generate on GitHub (only for the next 15 minutes)."
+    "message": "Saine automatically saves a token only when you generate it in the tab opened by a create button, within 15 minutes."
   },
   "patReplaceTitle": {
     "message": "Replace the token"

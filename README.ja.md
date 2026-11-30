@@ -63,7 +63,7 @@ Saine の拡張機能アイコンをクリックしてポップアップを開�
 - **Fine-grained token**（Organization が許可していればおすすめ）— Repository permissions の Contents と Pull requests を Read-only に設定
 - **Classic token** — `repo` スコープを選択（SAML SSO の Organization でも使えますが、読み書き権限になります）
 
-設定画面の作成ボタンを押してから 15 分間だけ、生成したトークンを Saine が自動で保存します。手動で貼り付けることもできます。トークンはこのブラウザにだけ保存され、`api.github.com` にだけ送信されます。
+設定画面の作成ボタンから開いたタブで 15 分以内に生成したトークンだけを、Saine が自動で保存します（他のタブで作ったトークンは保存しません）。手動で貼り付けることもできます。トークンはこのブラウザにだけ保存され、`api.github.com` にだけ送信されます。
 
 ## 🛠️ 開発
 

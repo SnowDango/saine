@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { isCaptureArmed, isValidPat, maskPat, PAT_IN_TEXT_RE } from "~lib/pat"
+import { isCaptureArmed, isTokenSettingsUrl, isValidPat, maskPat, PAT_IN_TEXT_RE } from "~lib/pat"
 
 const CLASSIC = "ghp_" + "A".repeat(36)
 const FINE_GRAINED = "github_pat_" + "B".repeat(22) + "_" + "C".repeat(59)
@@ -44,5 +44,25 @@ describe("isCaptureArmed", () => {
     expect(isCaptureArmed(1000, 2000)).toBe(false)
     expect(isCaptureArmed(undefined, 1000)).toBe(false)
     expect(isCaptureArmed("2000", 1000)).toBe(false)
+  })
+})
+
+describe("isTokenSettingsUrl", () => {
+  it("GitHub のトークン設定ページを検出する", () => {
+    expect(isTokenSettingsUrl("https://github.com/settings/tokens")).toBe(true)
+    expect(isTokenSettingsUrl("https://github.com/settings/tokens/new")).toBe(true)
+    expect(isTokenSettingsUrl("https://github.com/settings/tokens/123")).toBe(true)
+    expect(isTokenSettingsUrl("https://github.com/settings/tokens?type=beta")).toBe(true)
+    expect(isTokenSettingsUrl("https://github.com/settings/personal-access-tokens/new")).toBe(true)
+  })
+
+  it("トークン設定ページ以外は false を返す", () => {
+    expect(isTokenSettingsUrl("https://github.com/settings/profile")).toBe(false)
+    expect(isTokenSettingsUrl("https://github.com/settings/tokensfoo")).toBe(false)
+    expect(isTokenSettingsUrl("http://github.com/settings/tokens")).toBe(false)
+    expect(isTokenSettingsUrl("https://github.com.evil.example/settings/tokens")).toBe(false)
+    expect(isTokenSettingsUrl("https://evil.example/settings/tokens")).toBe(false)
+    expect(isTokenSettingsUrl("not a url")).toBe(false)
+    expect(isTokenSettingsUrl(undefined)).toBe(false)
   })
 })

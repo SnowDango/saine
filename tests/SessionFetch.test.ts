@@ -9,6 +9,7 @@ import {
 import type { BgFetchResult } from "~contents/repositories/GitHubApi"
 import { clearDrawableServiceCaches, findDrawableInModule } from "~contents/services/DrawableService"
 import { clearPrRefsCache, resolvePrRefs } from "~contents/services/PrRefsService"
+import { validateFetchRequest } from "~lib/fetchPolicy"
 
 // ─── Test helpers ─────────────────────────────────────────────────────────────
 
@@ -16,8 +17,6 @@ interface SentMessage {
   type: string
   url: string
   method: string
-  headers: Record<string, string>
-  credentials?: string
 }
 
 const SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -63,12 +62,12 @@ beforeEach(() => {
   sent = []
   vi.stubGlobal("chrome", {
     runtime: {
+      lastError: undefined,
       sendMessage: (msg: SentMessage, cb: (r: BgFetchResult) => void) => {
         sent.push(msg)
         cb(respond(msg))
       },
     },
-    storage: { local: { get: async () => ({}) } },
   })
   clearSessionRouteCache()
   clearDrawableServiceCaches()
@@ -153,18 +152,27 @@ describe("parseWebTreePayload", () => {
 // ─── Session fetch (background route) ────────────────────────────────────────
 
 describe("fetchRawGithub", () => {
-  it("background 経由で credentials: include を付けて取得する", async () => {
+  it("background 経由で取得し、ヘッダーや Cookie の指定は送らない（background が URL から決める）", async () => {
     routes["https://github.com/org/repo/raw/main/a.xml"] = ok(null, "<vector/>")
     expect(await fetchRawGithub("org", "repo", "main", "a.xml")).toBe("<vector/>")
     const raw = sent.find((m) => m.url.endsWith("/raw/main/a.xml"))
-    expect(raw?.credentials).toBe("include")
+    expect(raw).toEqual({ type: "FETCH_REQUEST", url: "https://github.com/org/repo/raw/main/a.xml", method: "GET" })
   })
 
-  it("経路の判定はリポジトリごとに 1 回だけ行う", async () => {
+  it("background で取得できれば経路確認の HEAD は送らない", async () => {
     routes["https://github.com/org/repo/raw/main/a.xml"] = ok(null, "a")
     routes["https://github.com/org/repo/raw/main/b.xml"] = ok(null, "b")
     await fetchRawGithub("org", "repo", "main", "a.xml")
     await fetchRawGithub("org", "repo", "main", "b.xml")
+    expect(sent.filter((m) => m.url === "https://github.com/org/repo")).toEqual([])
+  })
+
+  it("失敗したときの経路確認はリポジトリごとに 1 回だけ行う", async () => {
+    await Promise.all([
+      fetchRawGithub("org", "repo", "main", "missing1.xml"),
+      fetchRawGithub("org", "repo", "main", "missing2.xml"),
+    ])
+    await fetchRawGithub("org", "repo", "main", "missing3.xml")
     expect(sent.filter((m) => m.url === "https://github.com/org/repo").length).toBe(1)
   })
 })
@@ -187,7 +195,8 @@ describe("findDrawableInModule (ログインセッション)", () => {
 
     expect(result).toEqual({ xml: "<vector/>", imageUrl: null })
     expect(apiCalls()).toEqual([])
-    expect(githubCalls().every((m) => m.credentials === "include")).toBe(true)
+    // すべて background の fetch ポリシーを通る GET / HEAD
+    expect(githubCalls().every((m) => validateFetchRequest(m) !== null)).toBe(true)
     // values ディレクトリは列挙しない
     expect(sent.some((m) => m.url === treeUrl(`${RES}/values`))).toBe(false)
   })
@@ -236,8 +245,7 @@ describe("findDrawableInModule (ログインセッション)", () => {
 
     expect(result).toEqual({ xml: null, imageUrl: pngUrl })
     expect(apiCalls().length).toBeGreaterThan(0)
-    const head = sent.find((m) => m.method === "HEAD" && m.url === pngUrl)
-    expect(head?.credentials).toBe("include")
+    expect(sent.some((m) => m.method === "HEAD" && m.url === pngUrl)).toBe(true)
   })
 })
 

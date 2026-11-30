@@ -2,8 +2,7 @@ import { isAndroidVectorDrawable, vectorDrawableToSvg } from "~lib/vectorDrawabl
 
 import { parseVersionsFromDiff } from "../utils/DiffParser"
 import { fetchRawGithub } from "../repositories/GitHubApi"
-import { getDiffContent, getFilePath } from "../repositories/PageDomReader"
-import { findHeadShaFromContainer } from "../repositories/PageDomReader"
+import { findHeadShaFromContainer, getDiffContent, getFilePath } from "../repositories/PageDomReader"
 import {
   extractModuleResPrefix,
   findDrawableInModule,
@@ -14,31 +13,56 @@ import {
 import { clearPrRefsCache, resolvePrRefs } from "../services/PrRefsService"
 import { parsePrUrlInfo } from "../utils/UrlUtils"
 import type { ChangeType, PreviewData, SelectorStateItem } from "../models/types"
-import { removePanel, renderPanel, renderSelectorPanel } from "../views/PreviewPanelView"
+import {
+  hasPanel,
+  removeOrphanPanels,
+  removePanel,
+  renderPanel,
+  renderSelectorPanel,
+} from "../views/PreviewPanelView"
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
+/** 処理済みのファイルコンテナに付ける属性。値は処理の世代番号 */
 const PROCESSED_ATTR = "data-vdp-done"
 export const FILE_CONTAINER_SELECTOR = ".file, [data-tagsearch-path], [data-diff-anchor]"
+
+let processSeq = 0
 
 // ─── File container processing ────────────────────────────────────────────────
 
 /**
+ * 処理済みのコンテナのパネルが消えていれば（GitHub の再描画でコンテナが付け替えられた場合など）、
+ * diff の表示を戻して未処理の状態に戻す。
+ */
+function resetIfPanelLost(container: Element): void {
+  if (!container.hasAttribute(PROCESSED_ATTR) || hasPanel(container) !== false) return
+  container.removeAttribute(PROCESSED_ATTR)
+  removePanel(container, getDiffContent(container))
+}
+
+/**
  * 単一のファイルコンテナを処理してプレビューパネルを挿入する。
- * drawable XML でなければ何もしない。二重処理防止のため PROCESSED_ATTR を付与する。
+ * drawable XML でなければ何もしない。二重処理防止のため PROCESSED_ATTR に世代番号を付与し、
+ * 非同期処理の間に clearPanels などで世代が変わっていれば描画しない。
  * Vector Drawable と Selector XML の両方に対応し、before/after の差分を可視化する。
  */
 async function processFileContainer(container: Element): Promise<void> {
+  resetIfPanelLost(container)
   if (container.hasAttribute(PROCESSED_ATTR)) return
 
   try {
     const filePath = getFilePath(container)
     if (!filePath || !isDrawableXml(filePath)) return
 
-    container.setAttribute(PROCESSED_ATTR, "1")
+    const generation = String(++processSeq)
+    container.setAttribute(PROCESSED_ATTR, generation)
+    const isStale = () =>
+      !document.contains(container) || container.getAttribute(PROCESSED_ATTR) !== generation
 
     let before: string | null = null
     let after: string | null = null
+    let isComplete = true
     let resolvedBaseRef: string | null = null
     let resolvedHeadRef: string | null = null
 
@@ -65,8 +89,8 @@ async function processFileContainer(container: Element): Promise<void> {
         before = fetchedBefore
         after = fetchedAfter
 
+        // 同じ内容しか取れなかった場合は ref の解決に失敗しているので、diff からの復元に任せる
         if (before !== null && after !== null && before === after) {
-          console.warn("[VDP] fetched base === head content, clearing")
           before = null
           after = null
         }
@@ -81,10 +105,11 @@ async function processFileContainer(container: Element): Promise<void> {
       if (isDiffBeforeVd || isDiffAfterVd) {
         before = isDiffBeforeVd ? parsed.before : null
         after = isDiffAfterVd ? parsed.after : null
+        isComplete = parsed.isComplete
       }
     }
 
-    if (!document.contains(container)) return
+    if (isStale()) return
     if (before === null && after === null) return
 
     const changeType: ChangeType =
@@ -117,7 +142,7 @@ async function processFileContainer(container: Element): Promise<void> {
         buildStates(after, resolvedHeadRef),
       ])
 
-      if (!document.contains(container)) return
+      if (isStale()) return
       renderSelectorPanel(container, diffContent, { changeType, baseStates, headStates })
       return
     }
@@ -129,7 +154,7 @@ async function processFileContainer(container: Element): Promise<void> {
 
     const baseSvg = isBeforeVd ? vectorDrawableToSvg(before!) : null
     const headSvg = isAfterVd ? vectorDrawableToSvg(after!) : null
-    const data: PreviewData = { baseSvg, headSvg, changeType, isComplete: true }
+    const data: PreviewData = { baseSvg, headSvg, changeType, isComplete }
     renderPanel(container, diffContent, data)
   } catch (err) {
     console.warn("[VDP] error:", err)
@@ -143,6 +168,7 @@ async function processFileContainer(container: Element): Promise<void> {
  * ページロード時や CLEAR_CACHE メッセージ受信後の再スキャンに使う。
  */
 export function scanPage(): void {
+  removeOrphanPanels()
   document.querySelectorAll<Element>(FILE_CONTAINER_SELECTOR).forEach((c) => {
     processFileContainer(c).catch((err) => console.warn("[VDP] scan error:", err))
   })
@@ -153,6 +179,7 @@ export function scanPage(): void {
  * ファイルコンテナが含まれていればプレビューを挿入する。
  */
 export function handleMutations(mutations: MutationRecord[]): void {
+  if (mutations.some((m) => m.removedNodes.length > 0)) removeOrphanPanels()
   for (const mut of mutations) {
     for (const node of mut.addedNodes) {
       if (!(node instanceof HTMLElement)) continue
@@ -177,4 +204,5 @@ export function clearPanels(): void {
     const diffContent = getDiffContent(el)
     removePanel(el, diffContent)
   })
+  removeOrphanPanels()
 }

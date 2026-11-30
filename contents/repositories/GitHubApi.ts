@@ -3,6 +3,10 @@
 // content script の fetch をすべて background service worker 経由で実行する。
 // background の fetch はページの DevTools コンソールに表示されないため、
 // 404 等のエラーがユーザーのコンソールを汚染しない。
+// また PAT は background だけが扱い、content script には渡さない。
+
+import { buildRequestHeaders } from "~lib/fetchPolicy"
+import type { FetchMethod } from "~lib/fetchPolicy"
 
 export interface BgFetchResult {
   ok: boolean
@@ -11,35 +15,32 @@ export interface BgFetchResult {
   data?: unknown
 }
 
-export interface FetchOptions {
-  method?: string
-  headers?: Record<string, string>
-}
-
-export interface BgFetchOptions extends FetchOptions {
-  credentials?: RequestCredentials
-}
-
-const FAILED_RESULT: BgFetchResult = { ok: false, status: 0, text: "", data: null }
+const FAILED: BgFetchResult = { ok: false, status: 0, text: "", data: null }
 
 /**
  * fetch リクエストを background service worker 経由で実行する。
- * content script から直接 fetch すると 404 等のエラーがページの DevTools コンソールに
- * 表示されてしまうため、background で実行することでコンソールへの出力を抑制する。
+ * 宛先は github.com / api.github.com の GET / HEAD に限られる（lib/fetchPolicy.ts）。
+ * ヘッダーと Cookie の扱いは background が URL から決める。
  */
-export function bgFetch(url: string, options?: BgFetchOptions): Promise<BgFetchResult> {
+export function bgFetch(url: string, options?: { method?: FetchMethod }): Promise<BgFetchResult> {
   return new Promise((resolve) => {
     chrome.runtime.sendMessage(
-      {
-        type: "FETCH_REQUEST",
-        url,
-        method: options?.method ?? "GET",
-        headers: options?.headers ?? {},
-        credentials: options?.credentials,
-      },
-      (result: BgFetchResult | undefined) => resolve(result ?? { ...FAILED_RESULT })
+      { type: "FETCH_REQUEST", url, method: options?.method ?? "GET" },
+      (result: BgFetchResult | undefined) => {
+        // 応答がない場合の "Unchecked runtime.lastError" を抑止する
+        void chrome.runtime.lastError
+        resolve(result ?? FAILED)
+      }
     )
   })
+}
+
+/**
+ * GitHub REST API を呼ぶ。path は `/repos/...` の形式。
+ * Accept ヘッダーと（保存されていれば）PAT による認証は background が付与する。
+ */
+export function fetchGitHubApi(path: string): Promise<BgFetchResult> {
+  return bgFetch(`https://api.github.com${path}`)
 }
 
 // ─── Session (Cookie) fetch ───────────────────────────────────────────────────
@@ -48,104 +49,113 @@ export function bgFetch(url: string, options?: BgFetchOptions): Promise<BgFetchR
 // PAT が無くても、ユーザーがブラウザで閲覧できるリポジトリ (private / SAML SSO 含む) を読める。
 //
 // 経路は 2 つ:
-//   - background : service worker から credentials: "include" で fetch する。
+//   - background : service worker から Cookie 付きで fetch する（credentials は background が付与）。
 //                  ホスト権限がある拡張のリクエストは same-site 扱いになり Cookie が付く。
 //                  コンソールに 404 が出ないので、使えるならこちらを優先する。
 //   - direct     : content script から直接 fetch する。github.com 上では同一オリジンになるため
 //                  サードパーティ Cookie をブロックしている環境でも必ず Cookie が付く。
+//                  PAT は使わないので、content script が PAT に触れることはない。
 //
-// どちらで Cookie が届くかは環境次第なので、リポジトリごとに 1 回だけ HEAD で確かめて決める。
+// まず background で送り、成功すればそのリポジトリは background に決める（追加のリクエストなし）。
+// 失敗したときだけ、Cookie が届いていないせいなのかをリポジトリごとに 1 回 HEAD で確かめる。
 
 const GITHUB_ORIGIN = "https://github.com"
 
 type SessionRoute = "background" | "direct"
 
-const sessionRouteCache = new Map<string, Promise<SessionRoute>>()
+/** 経路が決まったリポジトリ */
+const sessionRouteCache = new Map<string, SessionRoute>()
+/** 経路を確かめている途中・確かめ終えたリポジトリ（同時に失敗したリクエストで確認を共有する） */
+const sessionProbeCache = new Map<string, Promise<SessionRoute>>()
 
 /**
- * content script から直接 fetch し、background と同じ形の結果を返す。
+ * content script から github.com へ直接 fetch し、background と同じ形の結果を返す。
  * github.com 上では同一オリジンのリクエストになるため、Cookie が必ず送られる。
+ * ヘッダーは background と同じ規則（lib/fetchPolicy.ts）で組み立てる。
  */
-async function directFetch(url: string, options?: FetchOptions): Promise<BgFetchResult> {
-  const method = options?.method ?? "GET"
+async function directFetch(url: string, method: FetchMethod = "GET"): Promise<BgFetchResult> {
   try {
-    const resp = await fetch(url, {
+    const parsed = new URL(url)
+    if (parsed.origin !== GITHUB_ORIGIN) return FAILED
+    const resp = await fetch(parsed.href, {
       method,
-      headers: options?.headers ?? {},
+      headers: buildRequestHeaders(parsed, null),
       credentials: "same-origin",
     })
     if (method === "HEAD") return { ok: resp.ok, status: resp.status }
     const text = resp.ok ? await resp.text() : ""
     let data: unknown = null
     if (resp.ok && text) {
-      try { data = JSON.parse(text) } catch { /* text/xml 等 */ }
+      try {
+        data = JSON.parse(text)
+      } catch {
+        /* text/xml 等 */
+      }
     }
     return { ok: resp.ok, status: resp.status, text, data }
   } catch {
-    return { ...FAILED_RESULT }
+    return FAILED
   }
 }
 
 /**
- * リポジトリへのセッションリクエストをどちらの経路で送るか決める。
- * background で閲覧できればそれを使い、できなければ content script から直接試す。
+ * background のリクエストが失敗したリポジトリについて、どちらの経路を使うか確かめて決める。
+ * リポジトリのページを background で閲覧できれば background（失敗はファイルが無いだけ）、
+ * できなければ content script から直接試し、閲覧できれば direct にする。
  * どちらも失敗した場合 (未ログインや権限なし) は background を使う。
  */
-function resolveSessionRoute(org: string, repo: string): Promise<SessionRoute> {
+function probeSessionRoute(org: string, repo: string): Promise<SessionRoute> {
   const key = `${org}/${repo}`
-  if (!sessionRouteCache.has(key)) {
-    sessionRouteCache.set(key, (async (): Promise<SessionRoute> => {
+  if (!sessionProbeCache.has(key)) {
+    sessionProbeCache.set(key, (async (): Promise<SessionRoute> => {
       const probeUrl = `${GITHUB_ORIGIN}/${org}/${repo}`
-      const viaBackground = await bgFetch(probeUrl, { method: "HEAD", credentials: "include" })
-      if (viaBackground.ok) return "background"
-
+      let route: SessionRoute = "background"
+      const viaBackground = await bgFetch(probeUrl, { method: "HEAD" })
       // 直接 fetch で Cookie が付くのは github.com のページ上にいるときだけ
-      if (typeof location === "undefined" || location.origin !== GITHUB_ORIGIN) return "background"
-
-      const viaDirect = await directFetch(probeUrl, { method: "HEAD" })
-      return viaDirect.ok ? "direct" : "background"
+      const onGithub = typeof location !== "undefined" && location.origin === GITHUB_ORIGIN
+      if (!viaBackground.ok && onGithub) {
+        const viaDirect = await directFetch(probeUrl, "HEAD")
+        if (viaDirect.ok) route = "direct"
+      }
+      sessionRouteCache.set(key, route)
+      return route
     })())
   }
-  return sessionRouteCache.get(key)!
+  return sessionProbeCache.get(key)!
 }
 
 /**
  * github.com のリソースをログインセッション (Cookie) 付きで取得する。
- * 経路は resolveSessionRoute がリポジトリごとに自動で選ぶ。
+ * 経路はリポジトリごとに自動で選ぶ（決め方はこのセクション冒頭のコメントを参照）。
  */
 export async function sessionFetch(
   org: string,
   repo: string,
   url: string,
-  options?: FetchOptions
+  method: FetchMethod = "GET"
 ): Promise<BgFetchResult> {
-  const route = await resolveSessionRoute(org, repo)
-  return route === "direct"
-    ? directFetch(url, options)
-    : bgFetch(url, { ...options, credentials: "include" })
+  const key = `${org}/${repo}`
+  const decided = sessionRouteCache.get(key)
+  if (decided === "direct") return directFetch(url, method)
+
+  const viaBackground = await bgFetch(url, { method })
+  if (viaBackground.ok) {
+    sessionRouteCache.set(key, "background")
+    return viaBackground
+  }
+  if (decided === "background") return viaBackground
+
+  // まだ経路が決まっていないリポジトリで失敗した: Cookie が届いていないだけかを確かめる
+  const route = await probeSessionRoute(org, repo)
+  return route === "direct" ? directFetch(url, method) : viaBackground
 }
 
 /**
- * セッション経路の判定結果をすべて破棄する。CLEAR_CACHE 時に呼ぶ。
+ * セッション経路の判定結果をすべて破棄する。CLEAR_CACHE や PAT 変更時に呼ぶ。
  */
 export function clearSessionRouteCache(): void {
   sessionRouteCache.clear()
-}
-
-// ─── PAT storage ──────────────────────────────────────────────────────────────
-
-/**
- * chrome.storage.local から PAT を毎回読み込む（キャッシュなし）。
- * キャッシュによる古い null 返却を防ぐため意図的に都度読み込む。
- * PAT は任意設定で、セッションで取得できなかったときの REST API フォールバックにだけ使う。
- */
-export async function getStoredPat(): Promise<string | null> {
-  try {
-    const result = await chrome.storage.local.get("github_pat")
-    return (result.github_pat as string | undefined) ?? null
-  } catch {
-    return null
-  }
+  sessionProbeCache.clear()
 }
 
 // ─── Raw file fetch ───────────────────────────────────────────────────────────
@@ -167,21 +177,17 @@ export async function fetchRawGithub(
 }
 
 /**
- * GitHub の raw ファイル URL が存在するかを HEAD リクエストで確かめる。
+ * GitHub の raw ファイル URL が存在するかを、ログインセッション付きの HEAD リクエストで確かめる。
  */
-export async function headRawGithub(
-  org: string,
-  repo: string,
-  url: string
-): Promise<boolean> {
-  const result = await sessionFetch(org, repo, url, { method: "HEAD" })
+export async function headRawGithub(org: string, repo: string, url: string): Promise<boolean> {
+  const result = await sessionFetch(org, repo, url, "HEAD")
   return result.ok
 }
 
 // ─── Web tree listing ─────────────────────────────────────────────────────────
 //
 // GitHub のファイルツリー画面 (/{org}/{repo}/tree/{ref}/{path}) は
-// Accept: application/json を付けると画面描画用の JSON を返す。
+// Accept: application/json を付けると画面描画用の JSON を返す（Accept は lib/fetchPolicy.ts が付与）。
 // 公開 API ではないが、ログインセッションで private リポジトリのディレクトリ一覧と
 // ref の commit SHA を取得できる。形式が変わった場合は null を返して呼び出し側の
 // フォールバックに任せる。
@@ -270,7 +276,7 @@ export async function fetchWebTree(
   dirPath: string
 ): Promise<WebTreeListing | null> {
   const url = buildWebTreeUrl(org, repo, ref, dirPath)
-  const result = await sessionFetch(org, repo, url, { headers: { Accept: "application/json" } })
+  const result = await sessionFetch(org, repo, url)
   if (!result.ok || !result.data) return null
   return parseWebTreePayload(result.data)
 }

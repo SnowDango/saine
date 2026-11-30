@@ -57,6 +57,17 @@ Click the Saine extension icon to open the popup:
 - **🗑 Clear Cache** — Clears cached branch refs and re-scans the page
 - **Check for updates** — Manually checks for new versions on GitHub Releases
 
+### Private repositories
+
+No setup is needed: Saine reads files with your signed-in GitHub session in the browser, so any private repository you can view (including SAML SSO organizations) previews without a token.
+
+A GitHub Personal Access Token is optional. It is only used as a GitHub API fallback when something can't be loaded with the session. To add one, open the extension settings and create one:
+
+- **Fine-grained token** (recommended if your organization allows it) — set Repository permissions → Contents and Pull requests to Read-only
+- **Classic token** — select the `repo` scope (works with SAML SSO organizations, but grants read and write access)
+
+Saine saves the token you generate automatically, but only in the tab opened by a create button in the settings and only within 15 minutes (tokens created in other tabs are never saved). You can also paste a token manually. The token is stored only in your browser and is sent only to `api.github.com`.
+
 ## 🛠️ Development
 
 ```bash
@@ -72,9 +83,10 @@ Load `build/chrome-mv3-dev` as an unpacked extension. Changes auto-reload.
 |---|---|
 | `pnpm dev` | Start development server with hot reload |
 | `pnpm build` | Production build |
-| `pnpm package` | Build and package as ZIP |
+| `pnpm package` | Package the production build as ZIP (run `pnpm build` first) |
 | `pnpm test` | Run tests |
 | `pnpm lint` | Run ESLint |
+| `pnpm typecheck` | Run the TypeScript type check |
 
 ## 📄 License
 

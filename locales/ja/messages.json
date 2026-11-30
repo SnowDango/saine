@@ -1,0 +1,181 @@
+{
+  "extDescription": {
+    "message": "GitHub上でAndroid Vector Drawableをプレビュー"
+  },
+  "popupSubtitle": {
+    "message": "GitHub上でAndroid Vectorをプレビュー"
+  },
+  "updateAvailable": {
+    "message": "v$VERSION$ が利用可能です",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "reloadAfterClear": {
+    "message": "削除後にページをリロード"
+  },
+  "clearCache": {
+    "message": "キャッシュをクリア"
+  },
+  "statusSuccess": {
+    "message": "キャッシュをクリアしました"
+  },
+  "statusError": {
+    "message": "エラーが発生しました"
+  },
+  "statusNotGithub": {
+    "message": "GitHub PRページで実行してください"
+  },
+  "checkForUpdates": {
+    "message": "更新を確認"
+  },
+  "licenses": {
+    "message": "ライセンス"
+  },
+  "panelTitle": {
+    "message": "Image Diff"
+  },
+  "blobPanelTitle": {
+    "message": "Image Preview"
+  },
+  "diffTruncated": {
+    "message": "差分の一部から復元したため、プレビューが欠けている可能性があります"
+  },
+  "showCodeDiff": {
+    "message": "コード差分を表示"
+  },
+  "hideCodeDiff": {
+    "message": "コード差分を隠す"
+  },
+  "newFile": {
+    "message": "新規ファイル"
+  },
+  "noPreview": {
+    "message": "プレビューなし"
+  },
+  "deleted": {
+    "message": "削除済み"
+  },
+  "tokenConnected": {
+    "message": "GitHub Token: 接続済み"
+  },
+  "tokenDisconnected": {
+    "message": "GitHub Token: 未設定（任意）"
+  },
+  "tokenManage": {
+    "message": "管理"
+  },
+  "tokenSetup": {
+    "message": "設定 →"
+  },
+  "optionsTitle": {
+    "message": "Saine 設定"
+  },
+  "optionsLead": {
+    "message": "Android Vector Drawable を GitHub PR 上でプレビューする拡張機能"
+  },
+  "loading": {
+    "message": "読み込み中..."
+  },
+  "patCardTitle": {
+    "message": "GitHub Personal Access Token（任意）"
+  },
+  "patCardDescription": {
+    "message": "通常は設定不要です。Saine はこのブラウザでログイン中の GitHub セッションを使うため、閲覧できるプライベートリポジトリ（SAML SSO の Organization を含む）もトークンなしでプレビューできます。トークンは、セッションで取得できなかったときに GitHub API での取得を補助するためだけに使います。このブラウザにだけ保存され、api.github.com にだけ送信されます。"
+  },
+  "patConnected": {
+    "message": "✓ 接続済み"
+  },
+  "patDelete": {
+    "message": "トークンを削除"
+  },
+  "patNotConnected": {
+    "message": "未設定 — ログイン中の GitHub セッションで動作しています"
+  },
+  "patCreateClassic": {
+    "message": "GitHub で Classic token を作成する →"
+  },
+  "patCreateFineGrained": {
+    "message": "GitHub で Fine-grained token を作成する →"
+  },
+  "patCaptureNote": {
+    "message": "作成ボタンから開いたタブで 15 分以内に生成したトークンだけを、Saine が自動で保存します。"
+  },
+  "patReplaceTitle": {
+    "message": "トークンを置き換える"
+  },
+  "patManualTitle": {
+    "message": "トークンを手動で貼り付ける"
+  },
+  "patManualDescription": {
+    "message": "GitHub でトークンを生成後、ここに貼り付けて保存できます。"
+  },
+  "patSave": {
+    "message": "保存"
+  },
+  "patErrorEmpty": {
+    "message": "トークンを入力してください"
+  },
+  "patErrorFormat": {
+    "message": "トークンの形式が正しくありません（ghp_... または github_pat_...）"
+  },
+  "guideTitle": {
+    "message": "トークンの選び方"
+  },
+  "guideFineGrainedTitle": {
+    "message": "Fine-grained token — 読み取り専用（Organization が許可していればおすすめ）"
+  },
+  "guideFineGrainedBody": {
+    "message": "対象のリポジトリを選び、Repository permissions の Contents と Pull requests を Read-only にします。Organization によっては Fine-grained token が許可されていません。"
+  },
+  "guideClassicTitle": {
+    "message": "Classic token — SAML SSO の Organization でも使える"
+  },
+  "guideClassicBody": {
+    "message": "repo スコープを選択します。repo はすべてのプライベートリポジトリへの読み書き権限を与えます（Classic token には読み取り専用のスコープがありません）。"
+  },
+  "guideSso": {
+    "message": "SAML SSO が必要な Organization では、作成後に Settings → Personal access tokens の Configure SSO からトークンを認可してください。"
+  },
+  "patGuideTitle": {
+    "message": "Saine - 設定ガイド"
+  },
+  "patGuideIntro": {
+    "message": "以下の手順で Classic token を作成してください。"
+  },
+  "patGuideNote": {
+    "message": "Note: 任意の名前を入力"
+  },
+  "patGuideExpiration": {
+    "message": "Expiration: 任意の期限を選択"
+  },
+  "patGuideScopes": {
+    "message": "Select scopes: repo にチェック（プライベートリポジトリの読み取りに必要）。他のスコープは不要です。"
+  },
+  "patGuideScopeWarning": {
+    "message": "repo はプライベートリポジトリへの読み書き権限を与えます。Organization が許可していれば、読み取り専用の Fine-grained token のほうが安全です。"
+  },
+  "patGuideSso": {
+    "message": "SAML SSO が必要な場合は、生成後に Configure SSO からトークンを認可してください。"
+  },
+  "patGuideAutoSave": {
+    "message": "✓ Generate token を押すとトークンが自動で Saine に保存されます"
+  },
+  "collapse": {
+    "message": "折りたたむ"
+  },
+  "close": {
+    "message": "閉じる"
+  },
+  "patCaptured": {
+    "message": "✓ Saine: トークンを保存しました！このタブを閉じて構いません。"
+  },
+  "patCaptureFailed": {
+    "message": "⚠ Saine: トークンを自動保存できませんでした。コピーして拡張機能の設定画面で手動入力してください。"
+  },
+  "openSettings": {
+    "message": "設定を開く →"
+  }
+}

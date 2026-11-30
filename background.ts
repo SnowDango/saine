@@ -84,12 +84,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   // background の fetch はページの DevTools コンソールに表示されないため、
   // 404 等のエラーがユーザーのコンソールを汚染しない。
   if (message.type === "FETCH_REQUEST") {
-    const { url, method = "GET", headers = {} } = message as {
+    const { url, method = "GET", headers = {}, credentials } = message as {
       url: string
       method?: string
       headers?: Record<string, string>
+      credentials?: RequestCredentials
     }
-    fetch(url, { method, headers })
+    // github.com のログインセッション (Cookie) を使うリクエストは credentials: "include" で届く。
+    // 想定外の値は無視して fetch の既定値に任せる。
+    const init: RequestInit = { method, headers }
+    if (credentials === "include" || credentials === "omit" || credentials === "same-origin") {
+      init.credentials = credentials
+    }
+    fetch(url, init)
       .then(async (resp) => {
         if (method === "HEAD") {
           sendResponse({ ok: resp.ok, status: resp.status })

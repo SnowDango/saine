@@ -15,6 +15,7 @@ Preview Android Vector Drawable XML files directly in GitHub Pull Requests.
 - 🖼️ **Inline Preview** — Automatically renders Vector Drawable XML as SVG images in PR diff views
 - 🔀 **Before / After Comparison** — Shows base (before) and head (after) versions side by side
 - 🌗 **Light & Dark Preview** — Displays each icon on both light and dark backgrounds
+- 🔐 **Private Repositories** — Uses your signed-in GitHub browser session, so private repositories you can view (including SAML SSO organizations) work without a token
 - 🔔 **Update Notifications** — Checks GitHub Releases for new versions and notifies you in the popup
 - 🧹 **Cache Control** — Clear preview cache from the popup with one click
 - 🌐 **Localization** — Supports English and Japanese (auto-detected from browser language)

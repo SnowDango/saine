@@ -1,5 +1,5 @@
 import type { PrRefs } from "../models/types"
-import { bgFetch, getStoredPat } from "../repositories/GitHubApi"
+import { bgFetch, clearSessionRouteCache, fetchWebTree, getStoredPat } from "../repositories/GitHubApi"
 import { clearDrawableServiceCaches } from "./DrawableService"
 import { extractPrOidsFromPage, findMergeCommitShaFromDom } from "../repositories/PageDomReader"
 
@@ -14,10 +14,44 @@ interface ApiPrRefs {
 }
 
 /**
+ * ブランチの最新 HEAD コミット SHA を取得する。
+ * まずログインセッションでツリー画面の JSON から取り、取れなければ Git Refs API (PAT 任意) を使う。
+ */
+async function fetchBranchHeadSha(
+  org: string,
+  repo: string,
+  branchName: string,
+  pat: string | null
+): Promise<string | null> {
+  const viaWeb = await fetchBranchHeadShaViaWeb(org, repo, branchName)
+  if (viaWeb) return viaWeb
+  return fetchBranchHeadShaViaApi(org, repo, branchName, pat)
+}
+
+/**
+ * ツリー画面の JSON (refInfo) からブランチの最新 HEAD コミット SHA を取得する。
+ * ブランチ名にスラッシュを含む場合、GitHub が別のブランチ + パスと解釈することがあるため、
+ * 返ってきた ref 名が一致するときだけ採用する。
+ */
+async function fetchBranchHeadShaViaWeb(
+  org: string,
+  repo: string,
+  branchName: string
+): Promise<string | null> {
+  try {
+    const listing = await fetchWebTree(org, repo, branchName, "")
+    if (!listing || listing.refType !== "branch" || listing.refName !== branchName) return null
+    return listing.currentOid
+  } catch {
+    return null
+  }
+}
+
+/**
  * Git Refs API でブランチの最新 HEAD コミット SHA を取得する。
  * Contents: Read-only PAT で動作するため、PR API 権限が不要。
  */
-async function fetchBranchHeadSha(
+async function fetchBranchHeadShaViaApi(
   org: string,
   repo: string,
   branchName: string,
@@ -75,7 +109,7 @@ async function fetchPrRefsFromApi(
 /**
  * PR の base/head SHA を解決する内部実装。
  * DOM セレクター → compare リンク → tree リンク → ページ埋め込み JSON → Pulls API の順に
- * ブランチ名を取得し、Git Refs API で実際の HEAD SHA を確定する。
+ * ブランチ名を取得し、ログインセッション (失敗時は Git Refs API) で実際の HEAD SHA を確定する。
  * マージ済み PR ではマージコミット SHA を headSha として使用する。
  */
 async function doResolvePrRefs(
@@ -150,7 +184,7 @@ async function doResolvePrRefs(
   // 5. API 結果を待つ
   const apiRefs = await apiPromise
 
-  // 6. ブランチ名を確定し、Git Refs API で実際の HEAD SHA を取得
+  // 6. ブランチ名を確定し、ブランチの最新 HEAD SHA を取得
   const resolvedBase = domBase ?? compareBase ?? treeBase ?? apiRefs?.base ?? null
   const resolvedHead = domHead ?? compareHead ?? treeHead ?? apiRefs?.head ?? null
 
@@ -198,7 +232,7 @@ export function resolvePrRefs(org: string, repo: string, prNumber: string): Prom
 
 /**
  * PR refs のキャッシュをクリアする。
- * key を指定すると該当 PR のみ、省略すると全キャッシュと DrawableService のキャッシュも合わせてクリアする。
+ * key を指定すると該当 PR のみ、省略すると全キャッシュと DrawableService・セッション経路のキャッシュも合わせてクリアする。
  */
 export function clearPrRefsCache(key?: string): void {
   if (key) {
@@ -206,5 +240,6 @@ export function clearPrRefsCache(key?: string): void {
   } else {
     prRefsCache.clear()
     clearDrawableServiceCaches()
+    clearSessionRouteCache()
   }
 }

@@ -23,7 +23,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version-file: .node-version
           cache: pnpm
 
       - name: Install dependencies
@@ -31,6 +31,9 @@ jobs:
 
       - name: Lint
         run: pnpm lint
+
+      - name: Type check
+        run: pnpm typecheck
 
       - name: Run tests
         run: pnpm test
@@ -47,8 +50,10 @@ jobs:
           echo "VERSION=$VERSION" >> $GITHUB_ENV
 
       - name: Sign extension (CRX)
+        env:
+          EXTENSION_PEM: ${{ secrets.EXTENSION_PEM }}
         run: |
-          echo "${{ secrets.EXTENSION_PEM }}" > extension.pem
+          printf '%s\n' "$EXTENSION_PEM" > extension.pem
           pnpm dlx crx3 build/chrome-mv3-prod -p extension.pem -o "saine-${VERSION}.crx"
           rm extension.pem
       - name: Rename ZIP artifact

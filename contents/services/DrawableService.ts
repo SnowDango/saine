@@ -1,4 +1,5 @@
-import { bgFetch, fetchRawGithub, getStoredPat } from "../repositories/GitHubApi"
+import { fetchGitHubApi, fetchRawGithub, fetchWebTree, headRawGithub } from "../repositories/GitHubApi"
+import type { WebTreeItem, WebTreeListing } from "../repositories/GitHubApi"
 
 // ─── Drawable XML detection ───────────────────────────────────────────────────
 
@@ -75,6 +76,71 @@ export function extractModuleResPrefix(filePath: string): string {
   return lastSlash >= 0 ? filePath.slice(0, lastSlash + 1) : ""
 }
 
+// ─── GitHub Web tree (ログインセッション) ─────────────────────────────────────
+
+const webTreeCache = new Map<string, Promise<WebTreeListing | null>>()
+
+/**
+ * ツリー画面の JSON でディレクトリ一覧を取得してキャッシュする。
+ * ログインセッションで取得するため PAT は不要。
+ */
+function fetchWebTreeCached(
+  org: string,
+  repo: string,
+  ref: string,
+  dirPath: string
+): Promise<WebTreeListing | null> {
+  const key = `${org}/${repo}/${ref}/${dirPath}`
+  if (!webTreeCache.has(key)) {
+    webTreeCache.set(key, fetchWebTree(org, repo, ref, dirPath).catch(() => null))
+  }
+  return webTreeCache.get(key)!
+}
+
+/**
+ * ファイル名から拡張子を除いた部分を返す。
+ */
+function baseName(fileName: string): string {
+  const dot = fileName.lastIndexOf(".")
+  return dot >= 0 ? fileName.slice(0, dot) : fileName
+}
+
+type WebLookup =
+  | { status: "found"; file: WebTreeItem }
+  | { status: "not-found" }
+  | { status: "unknown" }
+
+/**
+ * ツリー画面の JSON を使って drawable ファイルを検索する。
+ * resPrefix 直下の drawable* ディレクトリを列挙し、その中から drawableName を探す。
+ * 一覧がすべて取れたうえで見つからなければ "not-found"、
+ * 取得失敗や打ち切りで判断できなければ "unknown" を返す。
+ */
+async function findDrawableViaWebTree(
+  org: string,
+  repo: string,
+  ref: string,
+  resPrefix: string,
+  drawableName: string
+): Promise<WebLookup> {
+  const prefixPath = resPrefix.replace(/\/$/, "")
+  const root = await fetchWebTreeCached(org, repo, ref, prefixPath)
+  if (!root) return { status: "unknown" }
+
+  const drawableDirs = root.items.filter((item) => item.type === "dir" && /^drawable/i.test(item.name))
+  const listings = await Promise.all(
+    drawableDirs.map((dir) => fetchWebTreeCached(org, repo, ref, dir.path))
+  )
+
+  for (const listing of listings) {
+    const file = listing?.items.find((f) => f.type === "file" && baseName(f.name) === drawableName)
+    if (file) return { status: "found", file }
+  }
+
+  const allComplete = root.complete && listings.every((l) => l !== null && l.complete)
+  return allComplete ? { status: "not-found" } : { status: "unknown" }
+}
+
 // ─── GitHub Contents API ──────────────────────────────────────────────────────
 
 interface GHContentItem {
@@ -83,31 +149,32 @@ interface GHContentItem {
   type: "file" | "dir" | "symlink" | "submodule"
 }
 
-// キャッシュキーに認証状態を含めることで PAT の有無による結果の混在を防ぐ
+// PAT が変更されると PreviewController が clearDrawableServiceCaches を呼ぶので、
+// 認証状態の異なる結果が混在することはない
 const contentsListCache = new Map<string, Promise<GHContentItem[] | null>>()
+
+/** パスの各セグメントを URL エンコードする（"/" は区切りとして残す） */
+function encodePath(path: string): string {
+  return path.split("/").map(encodeURIComponent).join("/")
+}
 
 /**
  * GitHub Contents API でディレクトリ内のファイル一覧を取得してキャッシュする。
- * PAT の有無をキャッシュキーに含めることで認証状態の混在を防ぐ。
  */
 function fetchContentsList(
   org: string,
   repo: string,
   ref: string,
-  dirPath: string,
-  pat: string | null
+  dirPath: string
 ): Promise<GHContentItem[] | null> {
-  const key = `${org}/${repo}/${ref}/${dirPath}:${pat ? "auth" : "noauth"}`
+  const key = `${org}/${repo}/${ref}/${dirPath}`
   if (!contentsListCache.has(key)) {
     contentsListCache.set(key, (async () => {
-      const headers: Record<string, string> = { Accept: "application/vnd.github.v3+json" }
-      if (pat) headers["Authorization"] = `Bearer ${pat}`
       try {
-        const result = await bgFetch(
-          `https://api.github.com/repos/${org}/${repo}/contents/${dirPath}?ref=${encodeURIComponent(ref)}`,
-          { headers }
+        const result = await fetchGitHubApi(
+          `/repos/${org}/${repo}/contents/${encodePath(dirPath)}?ref=${encodeURIComponent(ref)}`
         )
-        if (!result.ok || !result.data) return null
+        if (!result.ok || !Array.isArray(result.data)) return null
         return result.data as GHContentItem[]
       } catch {
         return null
@@ -132,21 +199,13 @@ const gitTreeCache = new Map<string, Promise<string[] | null>>()
  * 同一 SHA への複数 drawable 検索でキャッシュを再利用できるため、
  * HEAD 総当たりより大幅にリクエスト数を削減できる。
  */
-function fetchGitTreePaths(
-  org: string,
-  repo: string,
-  sha: string,
-  pat: string | null
-): Promise<string[] | null> {
+function fetchGitTreePaths(org: string, repo: string, sha: string): Promise<string[] | null> {
   const cacheKey = `${org}/${repo}/${sha}`
   if (!gitTreeCache.has(cacheKey)) {
     gitTreeCache.set(cacheKey, (async () => {
       try {
-        const headers: Record<string, string> = { Accept: "application/vnd.github.v3+json" }
-        if (pat) headers["Authorization"] = `Bearer ${pat}`
-        const result = await bgFetch(
-          `https://api.github.com/repos/${org}/${repo}/git/trees/${sha}?recursive=1`,
-          { headers }
+        const result = await fetchGitHubApi(
+          `/repos/${org}/${repo}/git/trees/${encodeURIComponent(sha)}?recursive=1`
         )
         if (!result.ok || !result.data) return null
         const data = result.data as { truncated?: boolean; tree?: Array<{ path: string; type: string }> }
@@ -163,7 +222,7 @@ function fetchGitTreePaths(
   return gitTreeCache.get(cacheKey)!
 }
 
-// ─── HEAD リクエスト総当たり (SAML SSO 経由フォールバック) ────────────────────
+// ─── HEAD リクエスト総当たり (ログインセッション使用の最終フォールバック) ──────
 
 const XML_DIR_VARIANTS = ["drawable", "drawable-v21", "drawable-v24", "drawable-night"]
 const IMAGE_DIR_VARIANTS = ["drawable", "drawable-night", "drawable-hdpi", "drawable-xhdpi", "drawable-xxhdpi", "drawable-xxxhdpi"]
@@ -172,9 +231,8 @@ const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp"]
 /**
  * HEAD リクエストで URL の存在確認をする。存在すれば URL を、なければ null を返す。
  */
-async function checkHead(url: string): Promise<string | null> {
-  const result = await bgFetch(url, { method: "HEAD" })
-  return result.ok ? url : null
+async function checkHead(org: string, repo: string, url: string): Promise<string | null> {
+  return (await headRawGithub(org, repo, url)) ? url : null
 }
 
 type DrawableCandidate = { url: string; isXml: boolean }
@@ -182,10 +240,14 @@ type DrawableCandidate = { url: string; isXml: boolean }
 /**
  * 候補 URL を並行して HEAD チェックし、最初に存在が確認できた候補を返す。
  */
-async function findFirstCandidate(candidates: DrawableCandidate[]): Promise<DrawableCandidate | null> {
+async function findFirstCandidate(
+  org: string,
+  repo: string,
+  candidates: DrawableCandidate[]
+): Promise<DrawableCandidate | null> {
   const results = await Promise.all(
     candidates.map(async (c) => {
-      const found = await checkHead(c.url)
+      const found = await checkHead(org, repo, c.url)
       return found !== null ? c : null
     })
   )
@@ -225,12 +287,11 @@ async function findDrawableViaContentsApi(
   repo: string,
   ref: string,
   resPrefix: string,
-  drawableName: string,
-  pat: string | null
+  drawableName: string
 ): Promise<DrawableResult | null> {
   const prefixPath = resPrefix.replace(/\/$/, "")
 
-  const items = await fetchContentsList(org, repo, ref, prefixPath, pat)
+  const items = await fetchContentsList(org, repo, ref, prefixPath)
   if (!items) return null
 
   const drawableDirs = items.filter((item) => item.type === "dir" && /^drawable/i.test(item.name))
@@ -238,7 +299,7 @@ async function findDrawableViaContentsApi(
 
   const fileResults = await Promise.all(
     drawableDirs.map(async (dir) => {
-      const files = await fetchContentsList(org, repo, ref, dir.path, pat)
+      const files = await fetchContentsList(org, repo, ref, dir.path)
       if (!files) return null
       return (
         files.find((f) => {
@@ -270,10 +331,9 @@ async function findDrawableViaGitTree(
   repo: string,
   ref: string,
   resPrefix: string,
-  drawableName: string,
-  pat: string | null
+  drawableName: string
 ): Promise<DrawableResult | null> {
-  const paths = await fetchGitTreePaths(org, repo, ref, pat)
+  const paths = await fetchGitTreePaths(org, repo, ref)
   if (!paths) return null
 
   const resPrefixNorm = resPrefix.replace(/\/$/, "")
@@ -303,7 +363,7 @@ async function findDrawableViaGitTree(
 
 /**
  * HEAD リクエストの総当たりで drawable ファイルを検索する。
- * ブラウザの Cookie を使ってアクセスするため SAML SSO 環境や PAT 未設定でも動作する。
+ * ログインセッションでアクセスするため SAML SSO 環境や PAT 未設定でも動作する。
  * drawableDirHintCache を使って前回成功したディレクトリを優先的に試す。
  */
 async function findDrawableViaHeadRequests(
@@ -319,7 +379,7 @@ async function findDrawableViaHeadRequests(
   const hint = drawableDirHintCache.get(hintKey)
   if (hint) {
     const url = `${base}${hint.dir}/${drawableName}.${hint.ext}`
-    if (await checkHead(url)) {
+    if (await checkHead(org, repo, url)) {
       if (hint.ext === "xml") {
         const xml = await fetchRawGithub(org, repo, ref, `${resPrefix}${hint.dir}/${drawableName}.xml`)
         return { xml, imageUrl: null }
@@ -333,7 +393,7 @@ async function findDrawableViaHeadRequests(
     { url: `${base}drawable/${drawableName}.xml`, isXml: true },
     ...IMAGE_EXTENSIONS.map((ext) => ({ url: `${base}drawable/${drawableName}.${ext}`, isXml: false })),
   ]
-  const found1 = await findFirstCandidate(phase1)
+  const found1 = await findFirstCandidate(org, repo, phase1)
   if (found1) {
     saveHint(hintKey, "drawable", found1.url)
     if (!found1.isXml) return { xml: null, imageUrl: found1.url }
@@ -347,7 +407,7 @@ async function findDrawableViaHeadRequests(
       IMAGE_EXTENSIONS.map((ext) => ({ url: `${base}${dir}/${drawableName}.${ext}`, isXml: false }))
     ),
   ]
-  const found2 = await findFirstCandidate(phase2)
+  const found2 = await findFirstCandidate(org, repo, phase2)
   if (!found2) return { xml: null, imageUrl: null }
 
   const rawBase = `https://github.com/${org}/${repo}/raw/${ref}/${resPrefix}`
@@ -366,9 +426,11 @@ async function findDrawableViaHeadRequests(
  * モジュール内の drawable ファイルを検索する。
  *
  * 解決順序:
- *   1. Contents API    : PAT 使用、ディレクトリ一覧 → ファイル特定
- *   2. Git Trees API   : PAT 使用、SHA 全体を 1 回取得 → キャッシュから特定
- *   3. HEAD requests   : ブラウザ Cookie 使用、パスを総当たり (dir hint cache で最適化済み)
+ *   1. Web tree        : ログインセッション使用、ツリー画面の JSON でディレクトリ一覧 → ファイル特定
+ *                        一覧が全件取れて見つからなければ、ここで「なし」と確定して終える
+ *   2. Contents API    : ディレクトリ一覧 → ファイル特定（PAT は任意、background が付与）
+ *   3. Git Trees API   : SHA 全体を 1 回取得 → キャッシュから特定（PAT は任意、background が付与）
+ *   4. HEAD requests   : ログインセッション使用、パスを総当たり (dir hint cache で最適化済み)
  */
 export async function findDrawableInModule(
   org: string,
@@ -377,12 +439,21 @@ export async function findDrawableInModule(
   resPrefix: string,
   drawableName: string
 ): Promise<DrawableResult> {
-  const pat = await getStoredPat()
+  const web = await findDrawableViaWebTree(org, repo, ref, resPrefix, drawableName)
+  if (web.status === "found") {
+    const { file } = web
+    if (file.name.endsWith(".xml")) {
+      const xml = await fetchRawGithub(org, repo, ref, file.path)
+      return { xml, imageUrl: null }
+    }
+    return { xml: null, imageUrl: `https://github.com/${org}/${repo}/raw/${ref}/${file.path}` }
+  }
+  if (web.status === "not-found") return { xml: null, imageUrl: null }
 
-  const apiResult = await findDrawableViaContentsApi(org, repo, ref, resPrefix, drawableName, pat)
+  const apiResult = await findDrawableViaContentsApi(org, repo, ref, resPrefix, drawableName)
   if (apiResult) return apiResult
 
-  const treeResult = await findDrawableViaGitTree(org, repo, ref, resPrefix, drawableName, pat)
+  const treeResult = await findDrawableViaGitTree(org, repo, ref, resPrefix, drawableName)
   if (treeResult) return treeResult
 
   return findDrawableViaHeadRequests(org, repo, ref, resPrefix, drawableName)
@@ -391,17 +462,11 @@ export async function findDrawableInModule(
 // ─── Cache management ─────────────────────────────────────────────────────────
 
 /**
- * Contents API のキャッシュのみをクリアする。PAT 変更時に呼ぶ。
- */
-export function clearContentsListCache(): void {
-  contentsListCache.clear()
-}
-
-/**
- * Contents API・Git Trees API・dir hint の全キャッシュをクリアする。
+ * Web tree・Contents API・Git Trees API・dir hint の全キャッシュをクリアする。
  * PAT 変更時やパネルリセット時に呼ぶ。
  */
 export function clearDrawableServiceCaches(): void {
+  webTreeCache.clear()
   contentsListCache.clear()
   drawableDirHintCache.clear()
   gitTreeCache.clear()

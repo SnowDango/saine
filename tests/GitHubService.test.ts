@@ -272,69 +272,99 @@ describe("findHeadShaFromContainer", () => {
 // ─── extractPrOidsFromPage ────────────────────────────────────────────────────
 
 describe("extractPrOidsFromPage", () => {
-  let addedScript: HTMLScriptElement | null = null
+  const addedScripts: HTMLScriptElement[] = []
+  const sha = (c: string) => c.repeat(40)
 
   function addScript(payload: unknown): void {
     const script = document.createElement("script")
     script.type = "application/json"
     script.textContent = JSON.stringify({ payload })
     document.head.appendChild(script)
-    addedScript = script
+    addedScripts.push(script)
   }
 
   afterEach(() => {
-    if (addedScript) {
-      document.head.removeChild(addedScript)
-      addedScript = null
-    }
+    addedScripts.splice(0).forEach((s) => s.remove())
   })
 
   it("pullRequestsChangesRoute から OID を抽出する", () => {
     addScript({
       pullRequestsChangesRoute: {
-        comparison: { fullDiff: { baseOid: "base111", headOid: "head222" } },
+        comparison: { fullDiff: { baseOid: sha("1"), headOid: sha("2") } },
       },
     })
     const result = extractPrOidsFromPage()
-    expect(result.baseOid).toBe("base111")
-    expect(result.headOid).toBe("head222")
+    expect(result.baseOid).toBe(sha("1"))
+    expect(result.headOid).toBe(sha("2"))
     expect(result.mergeCommitOid).toBeNull()
   })
 
   it("pullRequestsFilesRoute から OID を抽出する", () => {
     addScript({
       pullRequestsFilesRoute: {
-        comparison: { fullDiff: { baseOid: "base333", headOid: "head444" } },
+        comparison: { fullDiff: { baseOid: sha("3"), headOid: sha("4") } },
       },
     })
     const result = extractPrOidsFromPage()
-    expect(result.baseOid).toBe("base333")
-    expect(result.headOid).toBe("head444")
+    expect(result.baseOid).toBe(sha("3"))
+    expect(result.headOid).toBe(sha("4"))
     expect(result.mergeCommitOid).toBeNull()
   })
 
   it("pullRequestsLayoutRoute から OID を抽出する", () => {
     addScript({
       pullRequestsLayoutRoute: {
-        pullRequest: { comparison: { baseOid: "base555", headOid: "head666" } },
+        pullRequest: { comparison: { baseOid: sha("5"), headOid: sha("6") } },
       },
     })
     const result = extractPrOidsFromPage()
-    expect(result.baseOid).toBe("base555")
-    expect(result.headOid).toBe("head666")
+    expect(result.baseOid).toBe(sha("5"))
+    expect(result.headOid).toBe(sha("6"))
     expect(result.mergeCommitOid).toBeNull()
   })
 
   it("diffContents の oldCommitOid/newCommitOid から OID を抽出する", () => {
     addScript({
       pullRequestsChangesRoute: {
-        diffContents: [{ oldCommitOid: "base777", newCommitOid: "head888" }],
+        diffContents: [{ oldCommitOid: sha("7"), newCommitOid: sha("8") }],
       },
     })
     const result = extractPrOidsFromPage()
-    expect(result.baseOid).toBe("base777")
-    expect(result.headOid).toBe("head888")
+    expect(result.baseOid).toBe(sha("7"))
+    expect(result.headOid).toBe(sha("8"))
     expect(result.mergeCommitOid).toBeNull()
+  })
+
+  it("SHA 形式でない値は使わない", () => {
+    addScript({
+      pullRequestsChangesRoute: { comparison: { fullDiff: { baseOid: "main", headOid: "feature" } } },
+    })
+    const result = extractPrOidsFromPage()
+    expect(result.baseOid).toBeNull()
+    expect(result.headOid).toBeNull()
+  })
+
+  it("prNumber と異なる PR の埋め込みデータは無視する", () => {
+    addScript({
+      pullRequestsLayoutRoute: {
+        pullRequest: { number: 1, comparison: { baseOid: sha("a"), headOid: sha("b") } },
+      },
+    })
+    addScript({
+      pullRequestsLayoutRoute: {
+        pullRequest: { number: 2, comparison: { baseOid: sha("c"), headOid: sha("d") } },
+      },
+    })
+    const result = extractPrOidsFromPage("2")
+    expect(result.baseOid).toBe(sha("c"))
+    expect(result.headOid).toBe(sha("d"))
+  })
+
+  it("PR の state からマージ済みかを判定する", () => {
+    addScript({ pullRequestsLayoutRoute: { pullRequest: { state: "MERGED", mergeCommit: { oid: sha("e") } } } })
+    const result = extractPrOidsFromPage()
+    expect(result.merged).toBe(true)
+    expect(result.mergeCommitOid).toBe(sha("e"))
   })
 
   it("該当データがなければ null/null を返す", () => {
@@ -343,5 +373,6 @@ describe("extractPrOidsFromPage", () => {
     expect(result.baseOid).toBeNull()
     expect(result.headOid).toBeNull()
     expect(result.mergeCommitOid).toBeNull()
+    expect(result.merged).toBeNull()
   })
 })

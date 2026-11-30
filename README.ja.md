@@ -15,6 +15,7 @@ GitHub の Pull Request 上で Android Vector Drawable XML ファイルを直接
 - 🖼️ **インラインプレビュー** — PR の差分ビューで Vector Drawable XML を SVG 画像として自動描画
 - 🔀 **Before / After 比較** — base（変更前）と head（変更後）を横並びで表示
 - 🌗 **ライト & ダーク プレビュー** — 各アイコンを明るい背景と暗い背景の両方で表示
+- 🔐 **プライベートリポジトリ対応** — ブラウザでログイン中の GitHub セッションを使うため、閲覧できるプライベートリポジトリ（SAML SSO の Organization を含む）もトークン設定なしでプレビュー
 - 🔔 **更新通知** — GitHub Releases の新バージョンをチェックしてポップアップで通知
 - 🧹 **キャッシュ管理** — ポップアップからワンクリックでプレビューキャッシュをクリア
 - 🌐 **多言語対応** — 英語・日本語に対応（ブラウザの言語設定から自動検出）
@@ -56,6 +57,17 @@ Saine の拡張機能アイコンをクリックしてポップアップを開�
 - **🗑 キャッシュをクリア** — キャッシュされたブランチ情報を削除し、ページを再スキャン
 - **更新を確認** — GitHub Releases の新バージョンを手動でチェック
 
+### プライベートリポジトリ
+
+設定は不要です。Saine はブラウザでログイン中の GitHub セッションでファイルを読むため、閲覧できるプライベートリポジトリ（SAML SSO の Organization を含む）はトークンなしでプレビューできます。
+
+GitHub の Personal Access Token は任意です。セッションで取得できなかったときに GitHub API での取得を補助するためだけに使います。設定する場合は、拡張機能の設定画面から作成してください：
+
+- **Fine-grained token**（Organization が許可していればおすすめ）— Repository permissions の Contents と Pull requests を Read-only に設定
+- **Classic token** — `repo` スコープを選択（SAML SSO の Organization でも使えますが、読み書き権限になります）
+
+設定画面の作成ボタンから開いたタブで 15 分以内に生成したトークンだけを、Saine が自動で保存します（他のタブで作ったトークンは保存しません）。手動で貼り付けることもできます。トークンはこのブラウザにだけ保存され、`api.github.com` にだけ送信されます。
+
 ## 🛠️ 開発
 
 ```bash
@@ -71,9 +83,10 @@ pnpm dev
 |---|---|
 | `pnpm dev` | ホットリロード付き開発サーバーを起動 |
 | `pnpm build` | プロダクションビルド |
-| `pnpm package` | ビルドして ZIP にパッケージ |
+| `pnpm package` | プロダクションビルドを ZIP にパッケージ（先に `pnpm build` を実行） |
 | `pnpm test` | テストを実行 |
 | `pnpm lint` | ESLint を実行 |
+| `pnpm typecheck` | TypeScript の型チェックを実行 |
 
 ## 📄 ライセンス
 

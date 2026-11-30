@@ -1,16 +1,17 @@
 {
   "name": "saine",
   "displayName": "Saine",
-  "version": "0.0.13",
+  "version": "0.0.14",
   "description": "Android Vector Preview on Github",
   "author": "SnowDango",
   "packageManager": "pnpm@10.15.0",
   "scripts": {
+    "predev": "node tools/generate-licenses.mjs",
     "dev": "plasmo dev",
-    "postdev": "node tools/copy-locales.mjs",
     "prebuild": "node tools/generate-licenses.mjs",
-    "build": "plasmo build && node tools/copy-locales.mjs",
-    "package": "plasmo package && node tools/copy-locales.mjs",
+    "build": "plasmo build",
+    "package": "plasmo package",
+    "typecheck": "node tools/generate-licenses.mjs && tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
@@ -35,7 +36,6 @@
     "eslint-config-prettier": "^10.1.8",
     "globals": "^17.5.0",
     "jsdom": "^29.0.2",
-    "license-checker": "^25.0.1",
     "pngjs": "^7.0.0",
     "prettier": "3.2.4",
     "svgo": "^3.3.3",
@@ -57,7 +57,9 @@
     "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA41v7NL2dZ5Id/R0uyF1+6hGeF2QPPj77fySGuKw/+gdrVjc1+sTtHW79ow/BZHQcPL2s42nyNweIrI1ktgd5Zo4BN/sNABY5BnjESrUI0eNjLxlyhiVMhb/tPq8YufWVgscmgidM7n2cYgHW2h8D2ZP7Azmgnpl690UfRa0ZpoAWI1/IvNGOafEHQaO5vpNWfIxmq01Hdd3Q+56cOBmoXPcxHe652HVkkdTEYffzT14WeHc0jVrixFbquV05JDfhCUmmcLzu5fqTmrHVPEIfAdklVhQUwkEwygYsg1U24SsQ2rhIj17TWDcRJxTLGbaMhJVZgFWi/aOHZ7c9tpfa8wIDAQAB",
     "default_locale": "en",
     "host_permissions": [
-      "https://*/*"
+      "https://github.com/*",
+      "https://api.github.com/*",
+      "https://raw.githubusercontent.com/*"
     ],
     "permissions": [
       "activeTab",

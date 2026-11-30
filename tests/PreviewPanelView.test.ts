@@ -1,5 +1,11 @@
 import { describe, it, expect, beforeEach } from "vitest"
-import { renderPanel, removePanel } from "~contents/views/PreviewPanelView"
+import {
+  removeBlobPanels,
+  removeOrphanPanels,
+  removePanel,
+  renderBlobPanel,
+  renderPanel,
+} from "~contents/views/PreviewPanelView"
 import type { PreviewData } from "~contents/models/types"
 
 const SIMPLE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><path d="M0,0z" fill="#F00"/></svg>'
@@ -75,7 +81,7 @@ describe("renderPanel", () => {
     expect(panel.textContent).toContain("deleted")
   })
 
-  it("isComplete=false でも警告メッセージは表示されない", () => {
+  it("isComplete=false の場合は一部復元の警告を表示する", () => {
     const { container, diffContent } = makeContainer()
     const data: PreviewData = {
       baseSvg: SIMPLE_SVG,
@@ -87,7 +93,45 @@ describe("renderPanel", () => {
 
     const panel = container.querySelector("[data-vdp-panel]")!
     expect(panel).not.toBeNull()
-    expect(panel.textContent).not.toContain("diffTruncated")
+    expect(panel.textContent).toContain("diffTruncated")
+  })
+
+  it("isComplete=true の場合は警告を表示しない", () => {
+    const { container, diffContent } = makeContainer()
+    renderPanel(container, diffContent, {
+      baseSvg: SIMPLE_SVG,
+      headSvg: SIMPLE_SVG,
+      changeType: "modified",
+      isComplete: true,
+    })
+    expect(container.querySelector("[data-vdp-incomplete]")).toBeNull()
+  })
+
+  it("サイズ表示は viewBox ではなく width/height (dp) を使う", () => {
+    const { container, diffContent } = makeContainer()
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 960 960"><path d="M0,0z" stroke-width="2"/></svg>'
+    renderPanel(container, diffContent, { baseSvg: svg, headSvg: svg, changeType: "modified", isComplete: true })
+    const text = container.querySelector("[data-vdp-panel]")!.textContent
+    expect(text).toContain("W: 24dp | H: 24dp")
+    expect(text).not.toContain("960dp")
+  })
+
+  it("light / dark の箱に前景色を設定し currentColor が背景に合わせて見える", () => {
+    const { container, diffContent } = makeContainer()
+    renderPanel(container, diffContent, { baseSvg: SIMPLE_SVG, headSvg: null, changeType: "deleted", isComplete: true })
+    const svgs = container.querySelectorAll<HTMLElement>("[data-vdp-panel] svg")
+    const colors = Array.from(svgs).map((s) => (s.parentElement as HTMLElement).style.color)
+    expect(colors).toHaveLength(2)
+    expect(colors[0]).not.toBe(colors[1])
+  })
+
+  it("同じコンテナに 2 回描画してもパネルは 1 つだけ", () => {
+    const { container, diffContent } = makeContainer()
+    const data: PreviewData = { baseSvg: SIMPLE_SVG, headSvg: SIMPLE_SVG, changeType: "modified", isComplete: true }
+    renderPanel(container, diffContent, data)
+    renderPanel(container, diffContent, data)
+    expect(document.querySelectorAll("[data-vdp-panel]")).toHaveLength(1)
   })
 
   it("SVG がある場合、light/dark 両方のボックスが生成される", () => {
@@ -165,6 +209,70 @@ describe("removePanel", () => {
   it("パネルがなくてもエラーにならない", () => {
     const { container, diffContent } = makeContainer()
     expect(() => removePanel(container, diffContent)).not.toThrow()
+  })
+
+  it("/changes ビュー (コンテナ = diff 本体) でもコンテナ外のパネルを削除できる", () => {
+    const wrap = document.createElement("div")
+    const table = document.createElement("table")
+    table.setAttribute("data-diff-anchor", "x")
+    wrap.appendChild(table)
+    document.body.appendChild(wrap)
+    const data: PreviewData = { baseSvg: SIMPLE_SVG, headSvg: SIMPLE_SVG, changeType: "modified", isComplete: true }
+
+    renderPanel(table, table, data)
+    expect(table.previousElementSibling?.hasAttribute("data-vdp-panel")).toBe(true)
+
+    removePanel(table, table)
+    expect(document.querySelectorAll("[data-vdp-panel]")).toHaveLength(0)
+    expect(table.style.display).toBe("")
+
+    renderPanel(table, table, data)
+    expect(document.querySelectorAll("[data-vdp-panel]")).toHaveLength(1)
+  })
+})
+
+// ─── removeOrphanPanels ───────────────────────────────────────────────────────
+
+describe("removeOrphanPanels", () => {
+  it("対応するコンテナが消えたパネルだけを削除する", () => {
+    const wrap = document.createElement("div")
+    const kept = document.createElement("table")
+    const gone = document.createElement("table")
+    wrap.append(kept, gone)
+    document.body.appendChild(wrap)
+    const data: PreviewData = { baseSvg: SIMPLE_SVG, headSvg: null, changeType: "deleted", isComplete: true }
+    renderPanel(kept, kept, data)
+    renderPanel(gone, gone, data)
+    gone.remove()
+
+    removeOrphanPanels()
+    const panels = document.querySelectorAll("[data-vdp-panel]")
+    expect(panels).toHaveLength(1)
+    expect(panels[0].nextElementSibling).toBe(kept)
+  })
+})
+
+// ─── blob panel ───────────────────────────────────────────────────────────────
+
+describe("renderBlobPanel / removeBlobPanels", () => {
+  it("別ファイルのパネルを描画すると古いパネルは置き換わる", () => {
+    const anchor = document.createElement("div")
+    document.body.appendChild(anchor)
+    renderBlobPanel(anchor, SIMPLE_SVG, "a.xml")
+    renderBlobPanel(anchor, SIMPLE_SVG, "b.xml")
+    const panels = document.querySelectorAll("[data-vdp-blob-panel]")
+    expect(panels).toHaveLength(1)
+    expect(panels[0].getAttribute("data-vdp-blob-panel")).toBe("b.xml")
+  })
+
+  it("exceptKey 以外のパネルを削除する", () => {
+    const anchor = document.createElement("div")
+    document.body.appendChild(anchor)
+    renderBlobPanel(anchor, SIMPLE_SVG, "a.xml")
+    removeBlobPanels("a.xml")
+    expect(document.querySelectorAll("[data-vdp-blob-panel]")).toHaveLength(1)
+    removeBlobPanels("b.xml")
+    expect(document.querySelectorAll("[data-vdp-blob-panel]")).toHaveLength(0)
   })
 })
 

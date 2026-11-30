@@ -1,7 +1,5 @@
 import { isBlobPage, isPrPage } from "../utils/UrlUtils"
-import { clearContentsListCache } from "../services/DrawableService"
-import { clearPrRefsCache } from "../services/PrRefsService"
-import { processBlobPage } from "./BlobController"
+import { leaveBlobPage, processBlobPage } from "./BlobController"
 import { isContextInvalidated, isExtensionValid } from "./extensionContext"
 import { clearPanels, handleMutations, scanPage } from "./PrController"
 
@@ -30,17 +28,38 @@ async function handleBlobPage(): Promise<void> {
 }
 
 /**
- * turbo:load / pjax:end などのナビゲーションイベント発生時に呼ばれるハンドラー。
  * 現在の URL に応じて PR ページのスキャンまたは blob ページのプレビュー処理を実行する。
+ * どちらでもないページでは、SPA 遷移前の blob プレビューが残らないように取り除く。
+ */
+function processCurrentPage(): void {
+  if (isPrPage(location.href)) {
+    leaveBlobPage()
+    scanPage()
+  } else if (isBlobPage(location.href)) {
+    handleBlobPage().catch((err) => console.warn("[VDP] blob error:", err))
+  } else {
+    leaveBlobPage()
+  }
+}
+
+/**
+ * turbo:load / pjax:end などのナビゲーションイベント発生時に呼ばれるハンドラー。
  */
 function onNavigation(): void {
   if (!isExtensionValid()) { teardown(); return }
   try {
-    if (isPrPage(location.href)) scanPage()
-    else if (isBlobPage(location.href)) handleBlobPage().catch((err) => console.warn("[VDP] blob error:", err))
+    processCurrentPage()
   } catch (err) {
     if (isContextInvalidated(err)) teardown()
   }
+}
+
+/**
+ * パネルとキャッシュをリセットし、PR ページなら再スキャンする。
+ */
+function resetAndRescan(rescan: boolean): void {
+  clearPanels()
+  if (rescan && isPrPage(location.href)) scanPage()
 }
 
 /**
@@ -49,8 +68,7 @@ function onNavigation(): void {
 export function boot(): void {
   if (!isExtensionValid()) return
 
-  if (isPrPage(location.href)) scanPage()
-  else if (isBlobPage(location.href)) handleBlobPage().catch((err) => console.warn("[VDP] blob error:", err))
+  processCurrentPage()
 
   document.addEventListener("turbo:load", onNavigation)
   document.addEventListener("pjax:end", onNavigation)
@@ -62,6 +80,8 @@ export function boot(): void {
         handleMutations(mutations)
       } else if (isBlobPage(location.href)) {
         handleBlobPage().catch((err) => console.warn("[VDP] observer error:", err))
+      } else {
+        leaveBlobPage()
       }
     } catch (err) {
       if (isContextInvalidated(err)) { teardown(); return }
@@ -72,22 +92,20 @@ export function boot(): void {
   observer.observe(document.body, { childList: true, subtree: true })
 
   // ── Message handler ──
+  // 応答は同期的に返すので true（非同期応答の予約）は返さない
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (message.type === "CLEAR_CACHE") {
-      clearPanels()
-      if (message.rescan !== false && isPrPage(location.href)) scanPage()
-      try { sendResponse({ ok: true }) } catch { /* bfcache でポートが閉じている場合は無視 */ }
+    switch (message?.type) {
+      case "CLEAR_CACHE":
+        resetAndRescan(message.rescan !== false)
+        break
+      case "PAT_CHANGED":
+        // PAT が変更されたらパネルをリセットして最新の認証で再解決する
+        resetAndRescan(true)
+        break
+      default:
+        return false
     }
-    return true
-  })
-
-  // PAT が変更されたらパネルをリセットして最新の認証で再解決する
-  chrome.storage.onChanged.addListener((changes) => {
-    if ("github_pat" in changes) {
-      clearPrRefsCache()
-      clearContentsListCache()
-      clearPanels()
-      if (isPrPage(location.href)) scanPage()
-    }
+    try { sendResponse({ ok: true }) } catch { /* bfcache でポートが閉じている場合は無視 */ }
+    return false
   })
 }

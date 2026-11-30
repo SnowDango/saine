@@ -56,6 +56,15 @@ Saine の拡張機能アイコンをクリックしてポップアップを開�
 - **🗑 キャッシュをクリア** — キャッシュされたブランチ情報を削除し、ページを再スキャン
 - **更新を確認** — GitHub Releases の新バージョンを手動でチェック
 
+### プライベートリポジトリ
+
+プライベートリポジトリのプレビューには GitHub の Personal Access Token が必要です。拡張機能の設定画面から作成してください：
+
+- **Fine-grained token**（Organization が許可していればおすすめ）— Repository permissions の Contents と Pull requests を Read-only に設定
+- **Classic token** — `repo` スコープを選択（SAML SSO の Organization でも使えますが、読み書き権限になります）
+
+設定画面の作成ボタンを押してから 15 分間だけ、生成したトークンを Saine が自動で保存します。手動で貼り付けることもできます。トークンはこのブラウザにだけ保存され、`api.github.com` にだけ送信されます。
+
 ## 🛠️ 開発
 
 ```bash
@@ -71,9 +80,10 @@ pnpm dev
 |---|---|
 | `pnpm dev` | ホットリロード付き開発サーバーを起動 |
 | `pnpm build` | プロダクションビルド |
-| `pnpm package` | ビルドして ZIP にパッケージ |
+| `pnpm package` | プロダクションビルドを ZIP にパッケージ（先に `pnpm build` を実行） |
 | `pnpm test` | テストを実行 |
 | `pnpm lint` | ESLint を実行 |
+| `pnpm typecheck` | TypeScript の型チェックを実行 |
 
 ## 📄 ライセンス
 

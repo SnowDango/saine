@@ -1,181 +1,141 @@
 import type { PrRefs } from "../models/types"
-import { bgFetch, getStoredPat } from "../repositories/GitHubApi"
+import { fetchGitHubApi } from "../repositories/GitHubApi"
+import {
+  extractPrOidsFromPage,
+  findMergeCommitShaFromDom,
+  isPrMergedInDom,
+  readBranchLabelsFromDom,
+} from "../repositories/PageDomReader"
 import { clearDrawableServiceCaches } from "./DrawableService"
-import { extractPrOidsFromPage, findMergeCommitShaFromDom } from "../repositories/PageDomReader"
 
 // ─── Private helpers ──────────────────────────────────────────────────────────
+
+const SHA_RE = /^[0-9a-f]{40}$/
+
+function asSha(value: unknown): string | null {
+  return typeof value === "string" && SHA_RE.test(value) ? value : null
+}
 
 interface ApiPrRefs {
   base: string | null
   head: string | null
   baseSha: string | null
   headSha: string | null
+  /** head が別リポジトリ（fork）にあるか */
+  headIsFork: boolean
+  merged: boolean | null
   mergeCommitSha: string | null
 }
 
 /**
  * Git Refs API でブランチの最新 HEAD コミット SHA を取得する。
- * Contents: Read-only PAT で動作するため、PR API 権限が不要。
+ * Contents: Read-only の PAT でも動作するため、PR API が使えない場合の補助に使う。
  */
-async function fetchBranchHeadSha(
-  org: string,
-  repo: string,
-  branchName: string,
-  pat: string | null
-): Promise<string | null> {
-  try {
-    const headers: Record<string, string> = { Accept: "application/vnd.github.v3+json" }
-    if (pat) headers["Authorization"] = `Bearer ${pat}`
-    const encodedBranch = branchName.split("/").map(encodeURIComponent).join("/")
-    const result = await bgFetch(
-      `https://api.github.com/repos/${org}/${repo}/git/ref/heads/${encodedBranch}`,
-      { headers }
-    )
-    if (!result.ok) return null
-    return ((result.data as Record<string, unknown>)?.object as Record<string, unknown>)?.sha as string ?? null
-  } catch {
-    return null
+async function fetchBranchHeadSha(org: string, repo: string, branchName: string): Promise<string | null> {
+  const encodedBranch = branchName.split("/").map(encodeURIComponent).join("/")
+  const result = await fetchGitHubApi(`/repos/${org}/${repo}/git/ref/heads/${encodedBranch}`)
+  if (!result.ok) return null
+  const object = (result.data as { object?: { sha?: unknown } } | null)?.object
+  return asSha(object?.sha)
+}
+
+/**
+ * Compare API で 2 つのコミットの merge base（共通祖先）を取得する。
+ * GitHub の PR の差分は merge base と head の比較なので、Before はこのコミットの内容になる。
+ */
+async function fetchMergeBase(org: string, repo: string, base: string, head: string): Promise<string | null> {
+  const result = await fetchGitHubApi(`/repos/${org}/${repo}/compare/${base}...${head}?per_page=1`)
+  if (!result.ok) return null
+  const mergeBase = (result.data as { merge_base_commit?: { sha?: unknown } } | null)?.merge_base_commit
+  return asSha(mergeBase?.sha)
+}
+
+/**
+ * GitHub Pulls API から PR の base/head ブランチ名・commit SHA・マージ状態を取得する。
+ * PAT がなければ private リポジトリでは失敗する。
+ */
+async function fetchPrRefsFromApi(org: string, repo: string, prNumber: string): Promise<ApiPrRefs | null> {
+  const result = await fetchGitHubApi(`/repos/${org}/${repo}/pulls/${prNumber}`)
+  if (!result.ok || !result.data) return null
+
+  const data = result.data as Record<string, unknown>
+  const base = data.base as Record<string, unknown> | undefined
+  const head = data.head as Record<string, unknown> | undefined
+  const headRepo = head?.repo as { full_name?: unknown } | null | undefined
+  const headRepoName = typeof headRepo?.full_name === "string" ? headRepo.full_name : null
+
+  return {
+    base: typeof base?.ref === "string" ? base.ref : null,
+    head: typeof head?.ref === "string" ? head.ref : null,
+    baseSha: asSha(base?.sha),
+    headSha: asSha(head?.sha),
+    // head.repo が null になるのは fork が削除された場合
+    headIsFork: headRepoName === null || headRepoName.toLowerCase() !== `${org}/${repo}`.toLowerCase(),
+    merged: typeof data.merged === "boolean" ? data.merged : typeof data.merged_at === "string" ? true : null,
+    mergeCommitSha: asSha(data.merge_commit_sha),
   }
 }
 
 /**
- * GitHub Pulls API から PR の base/head ブランチ名と commit SHA を取得する。
- * PAT がなければ private リポジトリでは失敗する。
+ * head の表示名（"branch" または fork の "owner:branch"）を分解する。
  */
-async function fetchPrRefsFromApi(
-  org: string,
-  repo: string,
-  prNumber: string,
-  pat?: string | null
-): Promise<ApiPrRefs | null> {
-  try {
-    const headers: Record<string, string> = { Accept: "application/vnd.github.v3+json" }
-    if (pat) headers["Authorization"] = `Bearer ${pat}`
-    const result = await bgFetch(
-      `https://api.github.com/repos/${org}/${repo}/pulls/${prNumber}`,
-      { headers }
-    )
-    if (result.ok && result.data) {
-      const data = result.data as Record<string, unknown>
-      const mergeCommitSha = (data.merge_commit_sha as string | undefined) ?? null
-      const base = data.base as Record<string, unknown> | undefined
-      const head = data.head as Record<string, unknown> | undefined
-      return {
-        base: (base?.ref as string | undefined) ?? null,
-        head: (head?.ref as string | undefined) ?? null,
-        baseSha: (base?.sha as string | undefined) ?? null,
-        headSha: (head?.sha as string | undefined) ?? null,
-        mergeCommitSha: typeof mergeCommitSha === "string" && mergeCommitSha.length === 40 ? mergeCommitSha : null,
-      }
-    }
-  } catch { /* ネットワークエラーは無視 */ }
-  return null
+function parseHeadLabel(label: string | null, org: string): { branch: string | null; isFork: boolean } {
+  if (!label) return { branch: null, isFork: false }
+  const idx = label.indexOf(":")
+  if (idx < 0) return { branch: label, isFork: false }
+  const owner = label.slice(0, idx)
+  return { branch: label.slice(idx + 1) || null, isFork: owner.toLowerCase() !== org.toLowerCase() }
 }
 
 /**
  * PR の base/head SHA を解決する内部実装。
- * DOM セレクター → compare リンク → tree リンク → ページ埋め込み JSON → Pulls API の順に
- * ブランチ名を取得し、Git Refs API で実際の HEAD SHA を確定する。
- * マージ済み PR ではマージコミット SHA を headSha として使用する。
+ *
+ * GitHub が表示している差分は「merge base（共通祖先）… head コミット」なので、
+ * Before / After もその 2 点の内容にする。解決順序:
+ *   1. ページ埋め込み JSON の diff 両端（GitHub が実際に表示している差分そのもの）
+ *   2. head: Pulls API の head.sha → (マージ済みのみ) マージコミット → head ブランチの tip
+ *   3. base: base の tip と head の merge base（Compare API）→ base の tip
+ * base ブランチの現在の tip はマージ済み PR では変更を含んでしまうので、オープン中の PR でだけ使う。
  */
-async function doResolvePrRefs(
-  org: string,
-  repo: string,
-  prNumber: string
-): Promise<PrRefs> {
-  const pat = await getStoredPat()
-  const apiPromise = fetchPrRefsFromApi(org, repo, prNumber, pat)
+async function doResolvePrRefs(org: string, repo: string, prNumber: string): Promise<PrRefs> {
+  const page = extractPrOidsFromPage(prNumber)
+  const labels = readBranchLabelsFromDom(org, repo)
 
-  // 1. DOM セレクター
-  let domBase: string | null = null
-  let domHead: string | null = null
-
-  for (const sel of [".base-ref .css-truncate-target", ".base-ref", "[data-testid='base-ref-name']"]) {
-    for (const el of document.querySelectorAll<HTMLElement>(sel)) {
-      const t = el.textContent?.trim()
-      if (t && t.length > 0 && t.length < 300) { domBase = t; break }
-    }
-    if (domBase) break
+  if (page.baseOid && page.headOid) {
+    const { branch, isFork } = parseHeadLabel(labels.head, org)
+    return { base: labels.base, head: isFork ? null : branch, baseSha: page.baseOid, headSha: page.headOid }
   }
 
-  for (const sel of [".head-ref .css-truncate-target", ".head-ref", "[data-testid='head-ref-name']"]) {
-    for (const el of document.querySelectorAll<HTMLElement>(sel)) {
-      const t = el.textContent?.trim()
-      if (t && t.length > 0 && t.length < 300) { domHead = t; break }
-    }
-    if (domHead) break
+  const api = await fetchPrRefsFromApi(org, repo, prNumber)
+  const merged = api?.merged ?? page.merged ?? isPrMergedInDom()
+  const headLabel = parseHeadLabel(labels.head, org)
+  const headIsFork = api ? api.headIsFork : headLabel.isFork
+  const baseBranch = api?.base ?? labels.base
+  // fork の head ブランチはこのリポジトリには存在しないので、ブランチ名では解決しない
+  const headBranch = headIsFork ? null : (api?.head ?? headLabel.branch)
+
+  // ── head ──
+  // PR の head コミットはブランチ削除後も PR の ref として残るので、raw ファイルを取得できる
+  let headSha = page.headOid ?? api?.headSha ?? null
+  if (!headSha && merged === true) {
+    headSha = page.mergeCommitOid ?? api?.mergeCommitSha ?? findMergeCommitShaFromDom(org, repo)
   }
+  if (!headSha && headBranch) headSha = await fetchBranchHeadSha(org, repo, headBranch)
 
-  // 2. compare リンク
-  let compareBase: string | null = null
-  let compareHead: string | null = null
-  const comparePrefix = `/${org}/${repo}/compare/`
-  for (const a of document.querySelectorAll<HTMLAnchorElement>("a[href*='/compare/']")) {
-    const href = a.getAttribute("href") ?? ""
-    const idx = href.indexOf(comparePrefix)
-    if (idx < 0) continue
-    const tail = href.slice(idx + comparePrefix.length)
-    const compareSpec = tail.split("?")[0].split("#")[0]
-    const dotsIdx = compareSpec.indexOf("...")
-    if (dotsIdx < 0) continue
-
-    const baseRaw = compareSpec.slice(0, dotsIdx)
-    const headRawFull = compareSpec.slice(dotsIdx + 3)
-    if (!baseRaw || !headRawFull) continue
-
-    compareBase = decodeURIComponent(baseRaw)
-    const headRaw = decodeURIComponent(headRawFull)
-    compareHead = headRaw.includes(":") ? headRaw.split(":").pop()! : headRaw
-    break
-  }
-
-  // 3. tree リンク
-  const prefix = `/${org}/${repo}/tree/`
-  const seen: string[] = []
-  for (const a of document.querySelectorAll<HTMLAnchorElement>(`a[href^="${prefix}"]`)) {
-    const raw = a.getAttribute("href") ?? ""
-    if (!raw.startsWith(prefix)) continue
-    const branch = decodeURIComponent(raw.slice(prefix.length).split("?")[0].split("#")[0])
-    if (!branch || branch.length > 300) continue
-    if (!seen.includes(branch)) seen.push(branch)
-    if (seen.length >= 2) break
-  }
-
-  const treeBase = seen[0] ?? null
-  const treeHead = seen[1] ?? null
-
-  // 4. ページ埋め込み JSON から commit SHA を抽出
-  const pageOids = extractPrOidsFromPage()
-
-  // 5. API 結果を待つ
-  const apiRefs = await apiPromise
-
-  // 6. ブランチ名を確定し、Git Refs API で実際の HEAD SHA を取得
-  const resolvedBase = domBase ?? compareBase ?? treeBase ?? apiRefs?.base ?? null
-  const resolvedHead = domHead ?? compareHead ?? treeHead ?? apiRefs?.head ?? null
-
-  const [gitRefHeadSha, gitRefBaseSha] = await Promise.all([
-    resolvedHead ? fetchBranchHeadSha(org, repo, resolvedHead, pat) : Promise.resolve(null),
-    resolvedBase ? fetchBranchHeadSha(org, repo, resolvedBase, pat) : Promise.resolve(null),
-  ])
-
-  // 7. マージコミット SHA を取得
-  const domMergeSha = pageOids.mergeCommitOid ?? findMergeCommitShaFromDom(org, repo)
-  const apiMergeCommitSha = apiRefs?.mergeCommitSha ?? null
-
-  let baseSha: string | null
-  let headSha: string | null
-  if (gitRefHeadSha !== null) {
-    baseSha = gitRefBaseSha ?? apiRefs?.baseSha ?? pageOids.baseRefOid ?? pageOids.baseOid ?? null
-    headSha = gitRefHeadSha
-  } else {
-    baseSha = pageOids.baseRefOid ?? apiRefs?.baseSha ?? pageOids.baseOid ?? null
-    headSha = domMergeSha ?? apiMergeCommitSha ?? gitRefBaseSha ?? apiRefs?.headSha ?? pageOids.headOid ?? null
+  // ── base ──
+  let baseSha = page.baseOid
+  if (!baseSha) {
+    let baseTip = api?.baseSha ?? page.baseRefOid ?? null
+    if (!baseTip && merged !== true && baseBranch) baseTip = await fetchBranchHeadSha(org, repo, baseBranch)
+    const mergeBase = baseTip && headSha ? await fetchMergeBase(org, repo, baseTip, headSha) : null
+    // merge base が head 自身になる（= base に取り込み済み）場合は差分が消えるので使わない
+    baseSha = mergeBase && mergeBase !== headSha ? mergeBase : baseTip
   }
 
   return {
-    base: resolvedBase,
-    head: resolvedHead,
+    // マージ済み PR の base ブランチは変更を含んでいるので、ブランチ名でのフォールバックはさせない
+    base: merged === true ? null : baseBranch,
+    head: headBranch,
     baseSha,
     headSha,
   }
@@ -187,13 +147,25 @@ const prRefsCache = new Map<string, Promise<PrRefs>>()
 
 /**
  * PR の base/head commit SHA を解決して返す。同一 PR への重複リクエストはキャッシュで抑制する。
+ * どちらの SHA も解決できなかった結果はキャッシュせず、次の呼び出しで再試行する。
  */
 export function resolvePrRefs(org: string, repo: string, prNumber: string): Promise<PrRefs> {
   const cacheKey = `${org}/${repo}/${prNumber}`
-  if (!prRefsCache.has(cacheKey)) {
-    prRefsCache.set(cacheKey, doResolvePrRefs(org, repo, prNumber))
-  }
-  return prRefsCache.get(cacheKey)!
+  const cached = prRefsCache.get(cacheKey)
+  if (cached) return cached
+
+  const promise = doResolvePrRefs(org, repo, prNumber).then(
+    (refs) => {
+      if (!refs.baseSha && !refs.headSha && prRefsCache.get(cacheKey) === promise) prRefsCache.delete(cacheKey)
+      return refs
+    },
+    (err) => {
+      if (prRefsCache.get(cacheKey) === promise) prRefsCache.delete(cacheKey)
+      throw err
+    }
+  )
+  prRefsCache.set(cacheKey, promise)
+  return promise
 }
 
 /**

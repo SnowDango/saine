@@ -1,67 +1,56 @@
-// ─── GitHub Personal Access Token ─────────────────────────────────────────────
-//
-// options ページ・background・content script で共有する PAT 関連の定義。
+// ─── GitHub Personal Access Token helpers ────────────────────────────────────
 
 /** chrome.storage.local に PAT を保存するキー */
 export const PAT_STORAGE_KEY = "github_pat"
 
-/** 「GitHub でトークンを作成する」ボタンで開く Classic token の作成ページ */
-export const PAT_CREATE_URL = "https://github.com/settings/tokens/new"
+/**
+ * トークン自動取得を有効にしている期限（epoch ms）を保存するキー。
+ * 設定画面から「トークンを作成」を押したときだけ設定され、取得または期限切れで無効になる。
+ */
+export const PAT_CAPTURE_KEY = "pat_capture_armed_until"
 
-/** PAT の自動取得フローで使うメッセージ種別 */
-export const PAT_MESSAGE = {
-  /** options → background: トークン作成タブを開き、そのタブを自動取得の対象にする */
-  START_FLOW: "START_PAT_FLOW",
-  /** content script → background: このタブが Saine の作成フロー中かを問い合わせる */
-  FLOW_STATUS: "PAT_FLOW_STATUS",
-  /** content script → background: 見つけたトークンの保存を依頼する */
-  CAPTURED: "PAT_CAPTURED",
-} as const
+/** 自動取得を有効にしておく時間 */
+export const PAT_CAPTURE_WINDOW_MS = 15 * 60 * 1000
 
-export interface PatFlowStatusResponse {
-  active: boolean
+/** Classic token（ghp_）・OAuth token（gho_） */
+const CLASSIC_PAT_RE = /^gh[po]_[A-Za-z0-9]{36,}$/
+/** Fine-grained token（github_pat_） */
+const FINE_GRAINED_PAT_RE = /^github_pat_[A-Za-z0-9_]{50,}$/
+
+/** ページのテキストからトークンを探すための正規表現 */
+export const PAT_IN_TEXT_RE = /\b(?:ghp_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})\b/
+
+/**
+ * トークンの形式が正しいかを判定する。Classic / Fine-grained の両方を受け付ける。
+ */
+export function isValidPat(token: string): boolean {
+  return CLASSIC_PAT_RE.test(token) || FINE_GRAINED_PAT_RE.test(token)
 }
 
-export type PatCaptureResponse =
-  | { saved: true }
-  | { saved: false; reason: "invalid-format" | "no-flow" }
-
-// ─── Token format ─────────────────────────────────────────────────────────────
-//
-// - Classic (ghp_) / OAuth (gho_) / GitHub App (ghs_): プレフィックス + 英数字
-// - Fine-grained (github_pat_): プレフィックス + 英数字とアンダースコア
-
-const PAT_PATTERN = String.raw`(?:gh[ops]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})`
-const PAT_EXACT_RE = new RegExp(`^${PAT_PATTERN}$`)
-const PAT_SEARCH_RE = new RegExp(String.raw`\b${PAT_PATTERN}\b`)
-
-/** 文字列全体が PAT の形式になっているかを判定する */
-export function isValidPatFormat(token: string): boolean {
-  return PAT_EXACT_RE.test(token)
+/**
+ * 表示用にトークンをマスクする。種類がわかる接頭辞と末尾 4 文字だけを見せる。
+ */
+export function maskPat(token: string): string {
+  const prefix = token.startsWith("github_pat_") ? "github_pat_" : token.slice(0, 4)
+  return `${prefix}••••••••${token.slice(-4)}`
 }
 
-/** テキスト中に含まれる最初の PAT を返す。見つからなければ null */
-export function findPatInText(text: string): string | null {
-  const m = PAT_SEARCH_RE.exec(text)
-  return m ? m[0] : null
+/**
+ * 自動取得が有効な期限が現在時刻より後かを判定する。
+ */
+export function isCaptureArmed(armedUntil: unknown, now = Date.now()): boolean {
+  return typeof armedUntil === "number" && armedUntil > now
 }
 
-// ─── Token settings pages ─────────────────────────────────────────────────────
-
-const TOKEN_SETTINGS_PATH_RE = /^\/settings\/(?:tokens|personal-access-tokens)(?:\/|$)/
-
-/** GitHub のトークン設定ページ (Classic / Fine-grained) の URL かを判定する */
-export function isTokenSettingsUrl(url: string | undefined): boolean {
-  if (!url) return false
+/**
+ * content script から、トークンの自動取得が有効になっているかを background に問い合わせる。
+ * content script は storage を直接読まない。
+ */
+export async function queryPatCaptureArmed(): Promise<boolean> {
   try {
-    const u = new URL(url)
-    return u.origin === "https://github.com" && TOKEN_SETTINGS_PATH_RE.test(u.pathname)
+    const state = await chrome.runtime.sendMessage({ type: "GET_PAT_CAPTURE_STATE" })
+    return state?.armed === true
   } catch {
     return false
   }
-}
-
-/** トークン生成直後に表示されるページ (/settings/tokens/{id} など) かを判定する */
-export function isTokenResultPath(pathname: string): boolean {
-  return /^\/settings\/(?:tokens|personal-access-tokens)\/\d+/.test(pathname)
 }

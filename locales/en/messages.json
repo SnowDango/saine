@@ -1,0 +1,178 @@
+{
+  "extDescription": {
+    "message": "Android Vector Preview on GitHub"
+  },
+  "popupSubtitle": {
+    "message": "Android Vector Preview on GitHub"
+  },
+  "updateAvailable": {
+    "message": "v$VERSION$ is available",
+    "placeholders": {
+      "version": {
+        "content": "$1"
+      }
+    }
+  },
+  "reloadAfterClear": {
+    "message": "Reload page after clearing"
+  },
+  "clearCache": {
+    "message": "Clear Cache"
+  },
+  "statusSuccess": {
+    "message": "Cache cleared"
+  },
+  "statusError": {
+    "message": "An error occurred"
+  },
+  "statusNotGithub": {
+    "message": "Please run on a GitHub PR page"
+  },
+  "checkForUpdates": {
+    "message": "Check for updates"
+  },
+  "licenses": {
+    "message": "Licenses"
+  },
+  "panelTitle": {
+    "message": "Image Diff"
+  },
+  "blobPanelTitle": {
+    "message": "Image Preview"
+  },
+  "diffTruncated": {
+    "message": "Reconstructed from a partial diff — parts of the preview may be missing"
+  },
+  "showCodeDiff": {
+    "message": "Show code diff"
+  },
+  "hideCodeDiff": {
+    "message": "Hide code diff"
+  },
+  "newFile": {
+    "message": "New file"
+  },
+  "noPreview": {
+    "message": "No preview"
+  },
+  "deleted": {
+    "message": "Deleted"
+  },
+  "tokenConnected": {
+    "message": "GitHub Token: Connected"
+  },
+  "tokenDisconnected": {
+    "message": "GitHub Token: Not connected"
+  },
+  "tokenManage": {
+    "message": "Manage"
+  },
+  "tokenSetup": {
+    "message": "Set up →"
+  },
+  "optionsTitle": {
+    "message": "Saine Settings"
+  },
+  "optionsLead": {
+    "message": "Preview Android Vector Drawables on GitHub pull requests"
+  },
+  "loading": {
+    "message": "Loading..."
+  },
+  "patCardDescription": {
+    "message": "Required to preview private repositories. The token is stored only in this browser and is sent only to api.github.com."
+  },
+  "patConnected": {
+    "message": "✓ Connected"
+  },
+  "patDelete": {
+    "message": "Delete token"
+  },
+  "patNotConnected": {
+    "message": "Not connected — previews of private repositories are limited"
+  },
+  "patCreateClassic": {
+    "message": "Create a classic token on GitHub →"
+  },
+  "patCreateFineGrained": {
+    "message": "Create a fine-grained token on GitHub →"
+  },
+  "patCaptureNote": {
+    "message": "After you click a create button, Saine automatically saves the token you generate on GitHub (only for the next 15 minutes)."
+  },
+  "patReplaceTitle": {
+    "message": "Replace the token"
+  },
+  "patManualTitle": {
+    "message": "Paste a token manually"
+  },
+  "patManualDescription": {
+    "message": "After generating a token on GitHub, paste it here to save it."
+  },
+  "patSave": {
+    "message": "Save"
+  },
+  "patErrorEmpty": {
+    "message": "Please enter a token"
+  },
+  "patErrorFormat": {
+    "message": "Invalid token format (ghp_... or github_pat_...)"
+  },
+  "guideTitle": {
+    "message": "Choosing a token"
+  },
+  "guideFineGrainedTitle": {
+    "message": "Fine-grained token — read-only (recommended if your organization allows it)"
+  },
+  "guideFineGrainedBody": {
+    "message": "Choose the repositories, then set Repository permissions → Contents and Pull requests to Read-only. Some organizations do not allow fine-grained tokens."
+  },
+  "guideClassicTitle": {
+    "message": "Classic token — works with SAML SSO organizations"
+  },
+  "guideClassicBody": {
+    "message": "Select the repo scope. repo grants full read and write access to all of your private repositories; classic tokens have no read-only scope."
+  },
+  "guideSso": {
+    "message": "If your organization requires SAML SSO, authorize the token from Settings → Personal access tokens → Configure SSO after creating it."
+  },
+  "patGuideTitle": {
+    "message": "Saine - Setup guide"
+  },
+  "patGuideIntro": {
+    "message": "Create a classic token with the following steps."
+  },
+  "patGuideNote": {
+    "message": "Note: enter any name"
+  },
+  "patGuideExpiration": {
+    "message": "Expiration: choose any period"
+  },
+  "patGuideScopes": {
+    "message": "Select scopes: check repo (needed to read private repositories). No other scopes are needed."
+  },
+  "patGuideScopeWarning": {
+    "message": "repo grants full read and write access to your private repositories. If your organization allows it, a read-only fine-grained token is safer."
+  },
+  "patGuideSso": {
+    "message": "If SAML SSO is required, authorize the token from Configure SSO after generating it."
+  },
+  "patGuideAutoSave": {
+    "message": "✓ The token is saved to Saine automatically when you click Generate token"
+  },
+  "collapse": {
+    "message": "Collapse"
+  },
+  "close": {
+    "message": "Close"
+  },
+  "patCaptured": {
+    "message": "✓ Saine: Token saved. You can close this tab."
+  },
+  "patCaptureFailed": {
+    "message": "⚠ Saine: Could not save the token automatically. Copy it and paste it in the extension settings."
+  },
+  "openSettings": {
+    "message": "Open settings →"
+  }
+}

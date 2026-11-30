@@ -4,7 +4,7 @@ function LicensePage() {
   return (
     <div
       style={{
-        maxWidth: 640,
+        maxWidth: 960,
         margin: "0 auto",
         fontFamily:
           "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif",
@@ -27,6 +27,7 @@ function LicensePage() {
             <th style={{ padding: "8px 12px" }}>Package</th>
             <th style={{ padding: "8px 12px" }}>License</th>
             <th style={{ padding: "8px 12px" }}>Repository</th>
+            <th style={{ padding: "8px 12px" }}>License text</th>
           </tr>
         </thead>
         <tbody>
@@ -43,6 +44,25 @@ function LicensePage() {
                     style={{ color: "#0969da", textDecoration: "none" }}>
                     {lib.repository}
                   </a>
+                ) : (
+                  "—"
+                )}
+              </td>
+              <td style={{ padding: "8px 12px" }}>
+                {lib.licenseText ? (
+                  <details>
+                    <summary style={{ cursor: "pointer", color: "#0969da" }}>Show</summary>
+                    <pre
+                      style={{
+                        whiteSpace: "pre-wrap",
+                        fontSize: 11,
+                        maxWidth: 360,
+                        margin: "8px 0 0",
+                        fontFamily: "ui-monospace, SFMono-Regular, monospace",
+                      }}>
+                      {lib.licenseText}
+                    </pre>
+                  </details>
                 ) : (
                   "—"
                 )}

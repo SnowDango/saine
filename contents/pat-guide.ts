@@ -1,5 +1,8 @@
 import type { PlasmoCSConfig } from "plasmo"
 
+import type { PatFlowStatusResponse } from "~lib/pat"
+import { PAT_MESSAGE } from "~lib/pat"
+
 export const config: PlasmoCSConfig = {
   matches: ["https://github.com/settings/tokens/new"],
   run_at: "document_idle",
@@ -76,7 +79,7 @@ function buildGuide(): HTMLElement {
 
   body.innerHTML = `
     <p style="margin:0 0 12px;color:#656d76;font-size:12px;line-height:1.5;">
-      Classic token を使うと Organization の SAML SSO 認証に対応できます。<br>
+      Saine 用の Classic token を作成します。<br>
       以下の手順で設定してください。
     </p>
 
@@ -107,7 +110,7 @@ function buildGuide(): HTMLElement {
     </ol>
 
     <div style="margin-top:12px;padding:8px 10px;background:#fff8c5;border:1px solid #d4a017;border-radius:6px;font-size:12px;color:#633c01;">
-      ⚠ SAML SSO が必要な場合は、生成後に Organization の Settings → Personal access tokens から認可を行ってください
+      ⚠ SAML SSO を使う Organization のリポジトリを見る場合は、生成後にトークン一覧の「Configure SSO」から Organization を認可してください
     </div>
 
     <div style="margin-top:8px;padding:8px 10px;background:#dafbe1;border-radius:6px;font-size:12px;color:#1a7f37;">
@@ -169,20 +172,34 @@ function injectGuide(): void {
   checkRepoScope()
 }
 
-injectGuide()
+async function main(): Promise<void> {
+  // Saine の設定画面から開いたタブでのみガイド・自動入力を行う。
+  // ユーザーが他の用途でトークンを作るときに Note や repo スコープを書き換えないため。
+  let status: PatFlowStatusResponse | undefined
+  try {
+    status = await chrome.runtime.sendMessage({ type: PAT_MESSAGE.FLOW_STATUS })
+  } catch {
+    return
+  }
+  if (status?.active !== true) return
 
-// ページがDOMを動的に構築する場合に備えて監視
-const setupObserver = new MutationObserver(() => {
-  fillTokenName()
-  checkRepoScope()
-  // 両方完了したら監視終了
-  const input = document.querySelector<HTMLInputElement>(
-    'input#oauth_access_description, input[name="oauth_access[description]"]'
-  )
-  const checkbox = document.querySelector<HTMLInputElement>(
-    'input[type="checkbox"][value="repo"], input[type="checkbox"]#repo'
-  )
-  if (input?.value && checkbox?.checked) setupObserver.disconnect()
-})
-setupObserver.observe(document.body, { childList: true, subtree: true })
-setTimeout(() => setupObserver.disconnect(), 10000)
+  injectGuide()
+
+  // ページがDOMを動的に構築する場合に備えて監視
+  const setupObserver = new MutationObserver(() => {
+    fillTokenName()
+    checkRepoScope()
+    // 両方完了したら監視終了
+    const input = document.querySelector<HTMLInputElement>(
+      'input#oauth_access_description, input[name="oauth_access[description]"]'
+    )
+    const checkbox = document.querySelector<HTMLInputElement>(
+      'input[type="checkbox"][value="repo"], input[type="checkbox"]#repo'
+    )
+    if (input?.value && checkbox?.checked) setupObserver.disconnect()
+  })
+  setupObserver.observe(document.body, { childList: true, subtree: true })
+  setTimeout(() => setupObserver.disconnect(), 10000)
+}
+
+void main()

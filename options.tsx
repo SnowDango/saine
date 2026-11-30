@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react"
 
-const PAT_KEY = "github_pat"
-const PAT_CREATE_URL = "https://github.com/settings/tokens/new"
+import { isValidPatFormat, PAT_CREATE_URL, PAT_MESSAGE, PAT_STORAGE_KEY as PAT_KEY } from "~lib/pat"
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -138,7 +137,11 @@ export default function OptionsPage() {
   }, [])
 
   const openPatCreation = () => {
-    chrome.tabs.create({ url: PAT_CREATE_URL })
+    // background がタブを開き、そのタブで作成したトークンだけを自動保存の対象にする
+    chrome.runtime.sendMessage({ type: PAT_MESSAGE.START_FLOW }).catch(() => {
+      // background に届かない場合でも作成ページは開く (自動保存はされないので手動入力)
+      chrome.tabs.create({ url: PAT_CREATE_URL })
+    })
   }
 
   const disconnect = () => {
@@ -151,8 +154,8 @@ export default function OptionsPage() {
       setManualError("トークンを入力してください")
       return
     }
-    if (!/^gh[ops]_[A-Za-z0-9]{36,}$/.test(trimmed)) {
-      setManualError("トークンの形式が正しくありません (ghp_... の形式)")
+    if (!isValidPatFormat(trimmed)) {
+      setManualError("トークンの形式が正しくありません (ghp_... または github_pat_... の形式)")
       return
     }
     setManualError("")
@@ -174,7 +177,8 @@ export default function OptionsPage() {
         <h2 style={s.h2}>GitHub Personal Access Token</h2>
         <p style={s.sub}>
           プライベートリポジトリのプレビューに必要です。
-          Fine-grained PAT を使用することで、権限を読み取り専用に限定できます。
+          Classic token と Fine-grained PAT のどちらも使用できます。
+          Fine-grained PAT を使用すると、対象リポジトリと権限を読み取り専用に限定できます。
         </p>
 
         {status === "connected" ? (
@@ -215,7 +219,7 @@ export default function OptionsPage() {
                   value={manualPat}
                   onChange={(e) => { setManualPat(e.target.value); setManualError("") }}
                   onKeyDown={(e) => e.key === "Enter" && savePat()}
-                  placeholder="ghp_..."
+                  placeholder="ghp_... または github_pat_..."
                   style={{
                     flex: 1,
                     fontSize: 13,
@@ -240,9 +244,10 @@ export default function OptionsPage() {
 
       {/* ── Setup guide ── */}
       <div style={s.guideCard}>
-        <h2 style={s.h2}>設定手順（Classic Token 推奨）</h2>
+        <h2 style={s.h2}>設定手順（Classic Token）</h2>
         <p style={{ ...s.sub, marginBottom: 12 }}>
-          Organization の SAML SSO に対応するため、Classic Token の使用を推奨します。
+          「GitHub でトークンを作成する」から作成した Classic token は自動で Saine に保存されます。
+          Fine-grained PAT を使う場合は、下の「Fine-grained PAT を使う場合」を参照してください。
         </p>
         <ol style={s.ol}>
           <li>「GitHub でトークンを作成する」ボタンをクリック</li>
@@ -273,12 +278,40 @@ export default function OptionsPage() {
           </li>
           <li>
             「<strong>Generate token</strong>」をクリック<br />
-            <span style={{ color: "#656d76" }}>→ トークンが自動的に Saine に保存されます</span>
+            <span style={{ color: "#656d76" }}>
+              → ボタンから開いたタブで作成したトークンだけが、自動的に Saine に保存されます
+            </span>
           </li>
           <li>
-            SAML SSO が必要な場合は、Organization の{" "}
-            <strong>Settings → Personal access tokens</strong> から<br />
-            作成したトークンを <strong>認可</strong> する
+            SAML SSO を使う Organization のリポジトリを見る場合は、トークン一覧で作成したトークンの{" "}
+            <strong>Configure SSO</strong> から Organization を <strong>Authorize</strong> する
+          </li>
+        </ol>
+
+        <h2 style={{ ...s.h2, marginTop: 20 }}>Fine-grained PAT を使う場合</h2>
+        <ol style={s.ol}>
+          <li>
+            GitHub の <strong>Settings → Developer settings → Personal access tokens → Fine-grained tokens</strong>{" "}
+            でトークンを作成
+          </li>
+          <li>
+            <strong>Resource owner</strong> にリポジトリの所有者（ユーザーまたは Organization）を選択
+            <br />
+            <span style={{ color: "#656d76" }}>
+              SAML SSO を使う Organization でも、作成時に認可されます（Organization によっては管理者の承認が必要です）
+            </span>
+          </li>
+          <li>
+            <strong>Repository permissions</strong> で以下を <strong>Read-only</strong> に設定
+            <div style={s.permBox}>
+              <span style={s.badge("#1a7f37")}>Contents</span>
+              <span style={s.badge("#1a7f37")}>Pull requests</span>
+            </div>
+          </li>
+          <li>
+            生成したトークン（<code style={s.code}>github_pat_...</code>）を上の「トークンを手動で貼り付ける」欄に貼り付けて保存
+            <br />
+            <span style={{ color: "#656d76" }}>接続済みの場合は、先に「トークンを削除」してください</span>
           </li>
         </ol>
       </div>

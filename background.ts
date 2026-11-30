@@ -1,3 +1,5 @@
+import { handlePatFlowMessage, type PatFlowDeps } from "~lib/patFlow"
+
 const GITHUB_REPO = "SnowDango/saine"
 const CHECK_INTERVAL_HOURS = 6
 
@@ -64,8 +66,22 @@ chrome.runtime.onInstalled.addListener(() => {
   checkForUpdate()
 })
 
+// PAT 自動取得フロー (Saine が開いたトークン作成タブでのみ保存する)
+const patFlowDeps: PatFlowDeps = {
+  session: chrome.storage.session,
+  local: chrome.storage.local,
+  createTab: (url) => chrome.tabs.create({ url }),
+  extensionId: chrome.runtime.id,
+  extensionOrigin: chrome.runtime.getURL(""),
+}
+
 // popup / content script からのメッセージに応答
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const patResponse = handlePatFlowMessage(message, sender, patFlowDeps)
+  if (patResponse) {
+    patResponse.then(sendResponse)
+    return true
+  }
   if (message.type === "CHECK_UPDATE") {
     checkForUpdate().then(sendResponse)
     return true

@@ -1,27 +1,43 @@
 import type { PlasmoCSConfig } from "plasmo"
 
+import type { PatCaptureResponse, PatFlowStatusResponse } from "~lib/pat"
+import { findPatInText, isTokenResultPath, PAT_MESSAGE } from "~lib/pat"
+
 export const config: PlasmoCSConfig = {
-  matches: ["https://github.com/settings/tokens*"],
+  matches: [
+    "https://github.com/settings/tokens*",
+    "https://github.com/settings/personal-access-tokens*",
+  ],
   run_at: "document_idle",
 }
 
-// Classic token: ghp_ + 36文字以上
-const TOKEN_RE = /\bgh[ps]_[A-Za-z0-9]{36,}\b/
+// このスクリプトは GitHub のトークンページすべてで動くが、
+// 自動保存するのは Saine の設定画面から開いたタブで作成したトークンだけ。
+// 判定と保存は background が行う (lib/patFlow.ts)。
 
 let captured = false
+let observer: MutationObserver | null = null
+
+// ─── Messaging ────────────────────────────────────────────────────────────────
+
+async function sendToBackground<T>(message: unknown): Promise<T | null> {
+  try {
+    return ((await chrome.runtime.sendMessage(message)) as T | undefined) ?? null
+  } catch {
+    return null
+  }
+}
 
 // ─── Token detection ──────────────────────────────────────────────────────────
 
 function findToken(): string | null {
   // 1. input[value] を優先確認 (GitHub は input に入れることが多い)
   for (const input of document.querySelectorAll<HTMLInputElement>("input")) {
-    const val = input.value
-    const m = TOKEN_RE.exec(val)
-    if (m) return m[0]
+    const token = findPatInText(input.value)
+    if (token) return token
   }
   // 2. テキストコンテンツをスキャン
-  const m = TOKEN_RE.exec(document.body.innerText)
-  return m ? m[0] : null
+  return findPatInText(document.body.innerText || document.body.textContent || "")
 }
 
 // ─── Save & notify ────────────────────────────────────────────────────────────
@@ -29,9 +45,11 @@ function findToken(): string | null {
 async function captureToken(token: string): Promise<void> {
   if (captured) return
   captured = true
+  observer?.disconnect()
 
-  await chrome.storage.local.set({ github_pat: token })
-  showBanner()
+  const result = await sendToBackground<PatCaptureResponse>({ type: PAT_MESSAGE.CAPTURED, token })
+  if (result?.saved) showBanner()
+  else showManualEntryBanner()
 }
 
 function showBanner(): void {
@@ -113,20 +131,27 @@ function showManualEntryBanner(): void {
 function scan(): void {
   if (captured) return
   const token = findToken()
-  if (token) captureToken(token)
+  if (token) void captureToken(token)
 }
 
-scan()
+async function main(): Promise<void> {
+  // Saine の作成フロー外 (ユーザーが自分で開いたトークンページなど) では何もしない
+  const status = await sendToBackground<PatFlowStatusResponse>({ type: PAT_MESSAGE.FLOW_STATUS })
+  if (status?.active !== true) return
 
-const observer = new MutationObserver(() => scan())
-observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+  scan()
+  if (captured) return
 
-// トークン生成後のページ（/settings/tokens/{id}）で
-// 一定時間内に自動取得できなかった場合は手動入力を促す
-const isResultPage = /\/settings\/tokens\/\d+/.test(location.pathname)
+  observer = new MutationObserver(() => scan())
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true })
 
-if (isResultPage) {
-  setTimeout(() => {
-    if (!captured) showManualEntryBanner()
-  }, 3000)
+  // トークン生成後のページ（/settings/tokens/{id}）で
+  // 一定時間内に自動取得できなかった場合は手動入力を促す
+  if (isTokenResultPath(location.pathname)) {
+    setTimeout(() => {
+      if (!captured) showManualEntryBanner()
+    }, 3000)
+  }
 }
+
+void main()

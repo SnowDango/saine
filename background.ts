@@ -1,5 +1,6 @@
 import { buildRequestHeaders, validateFetchRequest } from "~lib/fetchPolicy"
-import { isCaptureArmed, isValidPat, PAT_CAPTURE_KEY, PAT_STORAGE_KEY } from "~lib/pat"
+import { PAT_STORAGE_KEY } from "~lib/pat"
+import { handlePatCaptureMessage, type PatCaptureDeps } from "~lib/patCapture"
 
 const GITHUB_REPO = "SnowDango/saine"
 const CHECK_INTERVAL_HOURS = 6
@@ -118,21 +119,13 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 
 // ─── PAT capture ──────────────────────────────────────────────────────────────
 
-async function isPatCaptureArmed(): Promise<boolean> {
-  const result = await chrome.storage.local.get(PAT_CAPTURE_KEY)
-  return isCaptureArmed(result[PAT_CAPTURE_KEY])
-}
-
-/**
- * トークン作成ページで見つかったトークンを保存する。
- * 設定画面から自動取得を有効にした直後（PAT_CAPTURE_KEY の期限内）だけ受け付ける。
- */
-async function saveCapturedPat(token: unknown): Promise<boolean> {
-  if (typeof token !== "string" || !isValidPat(token)) return false
-  if (!(await isPatCaptureArmed())) return false
-  await chrome.storage.local.set({ [PAT_STORAGE_KEY]: token })
-  await chrome.storage.local.remove(PAT_CAPTURE_KEY)
-  return true
+// 設定画面の作成ボタンから開いたタブで、期限内に生成したトークンだけを保存する（lib/patCapture.ts）
+const patCaptureDeps: PatCaptureDeps = {
+  session: chrome.storage.session,
+  local: chrome.storage.local,
+  createTab: (url) => chrome.tabs.create({ url }),
+  extensionId: chrome.runtime.id,
+  extensionOrigin: chrome.runtime.getURL(""),
 }
 
 // ─── Background fetch ─────────────────────────────────────────────────────────
@@ -172,7 +165,13 @@ async function handleFetchRequest(message: unknown): Promise<unknown> {
 
 // ─── Message handler ──────────────────────────────────────────────────────────
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const patCaptureResponse = handlePatCaptureMessage(message, sender, patCaptureDeps)
+  if (patCaptureResponse) {
+    patCaptureResponse.then(sendResponse)
+    return true
+  }
+
   switch (message?.type) {
     case "CHECK_UPDATE":
       checkForUpdate().then(sendResponse)
@@ -186,16 +185,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       chrome.runtime.openOptionsPage()
       sendResponse({})
       return false
-    case "GET_PAT_CAPTURE_STATE":
-      isPatCaptureArmed()
-        .then((armed) => sendResponse({ armed }))
-        .catch(() => sendResponse({ armed: false }))
-      return true
-    case "SAVE_CAPTURED_PAT":
-      saveCapturedPat(message.token)
-        .then((ok) => sendResponse({ ok }))
-        .catch(() => sendResponse({ ok: false }))
-      return true
     case "FETCH_REQUEST":
       handleFetchRequest(message).then(sendResponse)
       return true

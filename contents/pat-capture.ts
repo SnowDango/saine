@@ -1,15 +1,15 @@
 import type { PlasmoCSConfig } from "plasmo"
 
 import { t } from "~lib/i18n"
-import { PAT_CAPTURE_WINDOW_MS, PAT_IN_TEXT_RE, queryPatCaptureArmed } from "~lib/pat"
+import { PAT_CAPTURE_WINDOW_MS, PAT_IN_TEXT_RE, PAT_MESSAGE, queryPatCaptureArmed } from "~lib/pat"
 
 export const config: PlasmoCSConfig = {
   matches: ["https://github.com/settings/tokens*", "https://github.com/settings/personal-access-tokens*"],
   run_at: "document_idle",
 }
 
-// このスクリプトは、ユーザーが Saine の設定画面で「トークンを作成」を押した直後
-// （background の PAT_CAPTURE_KEY の期限内）だけ動作する。
+// このスクリプトは、ユーザーが Saine の設定画面で「トークンを作成」を押して開いたタブで、
+// 期限内だけ動作する（判定と保存は background の lib/patCapture.ts）。
 // それ以外のときに他の用途で作ったトークンを勝手に保存しないようにするため。
 
 let captured = false
@@ -98,7 +98,7 @@ async function captureToken(token: string): Promise<void> {
   captured = true
   stop()
   try {
-    const result = await chrome.runtime.sendMessage({ type: "SAVE_CAPTURED_PAT", token })
+    const result = await chrome.runtime.sendMessage({ type: PAT_MESSAGE.SAVE_CAPTURED, token })
     if (result?.ok) showSavedBanner()
     else showManualEntryBanner()
   } catch {

@@ -98,7 +98,7 @@
     "message": "GitHub で Fine-grained token を作成する →"
   },
   "patCaptureNote": {
-    "message": "作成ボタンを押してから 15 分間だけ、GitHub で生成したトークンを Saine が自動で保存します。"
+    "message": "作成ボタンから開いたタブで 15 分以内に生成したトークンだけを、Saine が自動で保存します。"
   },
   "patReplaceTitle": {
     "message": "トークンを置き換える"

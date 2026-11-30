@@ -63,7 +63,7 @@ Previews of private repositories need a GitHub Personal Access Token. Open the e
 - **Fine-grained token** (recommended if your organization allows it) — set Repository permissions → Contents and Pull requests to Read-only
 - **Classic token** — select the `repo` scope (works with SAML SSO organizations, but grants read and write access)
 
-Saine saves the token you generate automatically, but only for 15 minutes after you click a create button in the settings. You can also paste a token manually. The token is stored only in your browser and is sent only to `api.github.com`.
+Saine saves the token you generate automatically, but only in the tab opened by a create button in the settings and only within 15 minutes (tokens created in other tabs are never saved). You can also paste a token manually. The token is stored only in your browser and is sent only to `api.github.com`.
 
 ## 🛠️ Development
 

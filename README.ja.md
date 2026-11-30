@@ -15,6 +15,7 @@ GitHub の Pull Request 上で Android Vector Drawable XML ファイルを直接
 - 🖼️ **インラインプレビュー** — PR の差分ビューで Vector Drawable XML を SVG 画像として自動描画
 - 🔀 **Before / After 比較** — base（変更前）と head（変更後）を横並びで表示
 - 🌗 **ライト & ダーク プレビュー** — 各アイコンを明るい背景と暗い背景の両方で表示
+- 🔐 **プライベートリポジトリ対応** — ブラウザでログイン中の GitHub セッションを使うため、閲覧できるプライベートリポジトリ（SAML SSO の Organization を含む）もトークン設定なしでプレビュー
 - 🔔 **更新通知** — GitHub Releases の新バージョンをチェックしてポップアップで通知
 - 🧹 **キャッシュ管理** — ポップアップからワンクリックでプレビューキャッシュをクリア
 - 🌐 **多言語対応** — 英語・日本語に対応（ブラウザの言語設定から自動検出）
@@ -58,7 +59,9 @@ Saine の拡張機能アイコンをクリックしてポップアップを開�
 
 ### プライベートリポジトリ
 
-プライベートリポジトリのプレビューには GitHub の Personal Access Token が必要です。拡張機能の設定画面から作成してください：
+設定は不要です。Saine はブラウザでログイン中の GitHub セッションでファイルを読むため、閲覧できるプライベートリポジトリ（SAML SSO の Organization を含む）はトークンなしでプレビューできます。
+
+GitHub の Personal Access Token は任意です。セッションで取得できなかったときに GitHub API での取得を補助するためだけに使います。設定する場合は、拡張機能の設定画面から作成してください：
 
 - **Fine-grained token**（Organization が許可していればおすすめ）— Repository permissions の Contents と Pull requests を Read-only に設定
 - **Classic token** — `repo` スコープを選択（SAML SSO の Organization でも使えますが、読み書き権限になります）

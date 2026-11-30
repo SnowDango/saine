@@ -62,7 +62,7 @@
     "message": "GitHub Token: 接続済み"
   },
   "tokenDisconnected": {
-    "message": "GitHub Token: 未接続"
+    "message": "GitHub Token: 未設定（任意）"
   },
   "tokenManage": {
     "message": "管理"
@@ -79,8 +79,11 @@
   "loading": {
     "message": "読み込み中..."
   },
+  "patCardTitle": {
+    "message": "GitHub Personal Access Token（任意）"
+  },
   "patCardDescription": {
-    "message": "プライベートリポジトリのプレビューに必要です。トークンはこのブラウザにだけ保存され、api.github.com にだけ送信されます。"
+    "message": "通常は設定不要です。Saine はこのブラウザでログイン中の GitHub セッションを使うため、閲覧できるプライベートリポジトリ（SAML SSO の Organization を含む）もトークンなしでプレビューできます。トークンは、セッションで取得できなかったときに GitHub API での取得を補助するためだけに使います。このブラウザにだけ保存され、api.github.com にだけ送信されます。"
   },
   "patConnected": {
     "message": "✓ 接続済み"
@@ -89,7 +92,7 @@
     "message": "トークンを削除"
   },
   "patNotConnected": {
-    "message": "未接続 — プライベートリポジトリではプレビューに制限があります"
+    "message": "未設定 — ログイン中の GitHub セッションで動作しています"
   },
   "patCreateClassic": {
     "message": "GitHub で Classic token を作成する →"

@@ -62,7 +62,7 @@
     "message": "GitHub Token: Connected"
   },
   "tokenDisconnected": {
-    "message": "GitHub Token: Not connected"
+    "message": "GitHub Token: Not set (optional)"
   },
   "tokenManage": {
     "message": "Manage"
@@ -79,8 +79,11 @@
   "loading": {
     "message": "Loading..."
   },
+  "patCardTitle": {
+    "message": "GitHub Personal Access Token (optional)"
+  },
   "patCardDescription": {
-    "message": "Required to preview private repositories. The token is stored only in this browser and is sent only to api.github.com."
+    "message": "Usually not needed. Saine uses your signed-in GitHub session in this browser, so private repositories you can view (including SAML SSO organizations) preview without a token. A token only helps as a GitHub API fallback when the session can't load something. It is stored only in this browser and is sent only to api.github.com."
   },
   "patConnected": {
     "message": "✓ Connected"
@@ -89,7 +92,7 @@
     "message": "Delete token"
   },
   "patNotConnected": {
-    "message": "Not connected — previews of private repositories are limited"
+    "message": "Not set — Saine is using your signed-in GitHub session"
   },
   "patCreateClassic": {
     "message": "Create a classic token on GitHub →"

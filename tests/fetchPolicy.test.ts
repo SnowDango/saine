@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { buildRequestHeaders, validateFetchRequest } from "~lib/fetchPolicy"
+import { buildRequestCredentials, buildRequestHeaders, validateFetchRequest } from "~lib/fetchPolicy"
 
 describe("validateFetchRequest", () => {
   it("github.com / api.github.com への https の GET / HEAD を許可する", () => {
@@ -42,9 +42,28 @@ describe("buildRequestHeaders", () => {
     expect(buildRequestHeaders(new URL("https://github.com/o/r/raw/main/a.xml"), "ghp_x")).toEqual({})
   })
 
+  it("github.com のツリー画面にだけ Accept: application/json を付け、PAT は付けない", () => {
+    expect(buildRequestHeaders(new URL("https://github.com/o/r/tree/main/app/src"), "ghp_x")).toEqual({
+      Accept: "application/json",
+    })
+    expect(buildRequestHeaders(new URL("https://github.com/o/r/tree/main"), "ghp_x")).toEqual({
+      Accept: "application/json",
+    })
+    expect(buildRequestHeaders(new URL("https://github.com/o/r"), "ghp_x")).toEqual({})
+    expect(buildRequestHeaders(new URL("https://github.com/o/r/blob/main/tree/a.xml"), "ghp_x")).toEqual({})
+    expect(buildRequestHeaders(new URL("https://github.com/o/r/treehouse"), "ghp_x")).toEqual({})
+  })
+
   it("PAT がなければ Authorization を付けない", () => {
     expect(buildRequestHeaders(new URL("https://api.github.com/repos/o/r"), null)).toEqual({
       Accept: "application/vnd.github+json",
     })
+  })
+})
+
+describe("buildRequestCredentials", () => {
+  it("github.com にはログインセッションの Cookie を送り、api.github.com には送らない", () => {
+    expect(buildRequestCredentials(new URL("https://github.com/o/r/raw/main/a.xml"))).toBe("include")
+    expect(buildRequestCredentials(new URL("https://api.github.com/repos/o/r"))).toBe("omit")
   })
 })

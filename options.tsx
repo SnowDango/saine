@@ -47,14 +47,14 @@ const s = {
     marginBottom: 14,
     fontSize: 13,
   } as React.CSSProperties,
-  badgeYellow: {
+  badgeNeutral: {
     padding: "10px 14px",
-    background: "#fff8c5",
-    border: "1px solid #d4a017",
+    background: "#f6f8fa",
+    border: "1px solid #d0d7de",
     borderRadius: 6,
     marginBottom: 16,
     fontSize: 13,
-    color: "#633c01",
+    color: "#424a53",
   } as React.CSSProperties,
   btnPrimary: {
     fontSize: 13,
@@ -236,7 +236,7 @@ export default function OptionsPage() {
 
       {/* ── PAT status card ── */}
       <div style={s.card}>
-        <h2 style={s.h2}>GitHub Personal Access Token</h2>
+        <h2 style={s.h2}>{t("patCardTitle")}</h2>
         <p style={s.sub}>{t("patCardDescription")}</p>
 
         {status === "connected" ? (
@@ -253,7 +253,7 @@ export default function OptionsPage() {
           </>
         ) : (
           <>
-            <div style={s.badgeYellow}>{t("patNotConnected")}</div>
+            <div style={s.badgeNeutral}>{t("patNotConnected")}</div>
             {createButtons}
           </>
         )}

@@ -1,4 +1,4 @@
-import { buildRequestHeaders, validateFetchRequest } from "~lib/fetchPolicy"
+import { buildRequestCredentials, buildRequestHeaders, validateFetchRequest } from "~lib/fetchPolicy"
 import { PAT_STORAGE_KEY } from "~lib/pat"
 import { handlePatCaptureMessage, type PatCaptureDeps } from "~lib/patCapture"
 
@@ -135,6 +135,7 @@ const patCaptureDeps: PatCaptureDeps = {
  * background の fetch はページの DevTools コンソールに表示されないため、
  * 404 等のエラーがユーザーのコンソールを汚染しない。
  * 宛先とメソッドは lib/fetchPolicy.ts で制限し、PAT は api.github.com にだけ付与する。
+ * github.com へはログインセッションの Cookie を付けて送る。
  */
 async function handleFetchRequest(message: unknown): Promise<unknown> {
   const request = validateFetchRequest(message)
@@ -145,6 +146,7 @@ async function handleFetchRequest(message: unknown): Promise<unknown> {
     const resp = await fetch(request.url.href, {
       method: request.method,
       headers: buildRequestHeaders(request.url, pat),
+      credentials: buildRequestCredentials(request.url),
     })
     if (request.method === "HEAD") return { ok: resp.ok, status: resp.status }
 

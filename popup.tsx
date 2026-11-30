@@ -142,13 +142,13 @@ function IndexPopup() {
             gap: 6,
             marginBottom: 12,
             padding: "6px 10px",
-            background: patStatus === "connected" ? "#dafbe1" : "#fff8c5",
-            border: `1px solid ${patStatus === "connected" ? "#82cfaa" : "#d4a017"}`,
+            background: patStatus === "connected" ? "#dafbe1" : "#f6f8fa",
+            border: `1px solid ${patStatus === "connected" ? "#82cfaa" : "#d0d7de"}`,
             borderRadius: 6,
             fontSize: 12,
           }}>
-          <span style={{ fontSize: 10, color: patStatus === "connected" ? "#1a7f37" : "#9a6700" }}>●</span>
-          <span style={{ color: patStatus === "connected" ? "#1a7f37" : "#9a6700", fontWeight: 600 }}>
+          <span style={{ fontSize: 10, color: patStatus === "connected" ? "#1a7f37" : "#656d76" }}>●</span>
+          <span style={{ color: patStatus === "connected" ? "#1a7f37" : "#424a53", fontWeight: 600 }}>
             {patStatus === "connected" ? t("tokenConnected") : t("tokenDisconnected")}
           </span>
           <button

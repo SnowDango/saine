@@ -1,5 +1,5 @@
 import type { PrRefs } from "../models/types"
-import { fetchGitHubApi } from "../repositories/GitHubApi"
+import { clearSessionRouteCache, fetchGitHubApi, fetchWebTree } from "../repositories/GitHubApi"
 import {
   extractPrOidsFromPage,
   findMergeCommitShaFromDom,
@@ -28,10 +28,33 @@ interface ApiPrRefs {
 }
 
 /**
- * Git Refs API でブランチの最新 HEAD コミット SHA を取得する。
- * Contents: Read-only の PAT でも動作するため、PR API が使えない場合の補助に使う。
+ * ブランチの最新 HEAD コミット SHA を取得する。PR API が使えない場合の補助に使う。
+ * まずログインセッションでツリー画面の JSON から取り、取れなければ Git Refs API を使う。
  */
 async function fetchBranchHeadSha(org: string, repo: string, branchName: string): Promise<string | null> {
+  return (await fetchBranchHeadShaViaWeb(org, repo, branchName)) ?? fetchBranchHeadShaViaApi(org, repo, branchName)
+}
+
+/**
+ * ツリー画面の JSON (refInfo) からブランチの最新 HEAD コミット SHA を取得する。
+ * ブランチ名にスラッシュを含む場合、GitHub が別のブランチ + パスと解釈することがあるため、
+ * 返ってきた ref 名が一致するときだけ採用する。
+ */
+async function fetchBranchHeadShaViaWeb(org: string, repo: string, branchName: string): Promise<string | null> {
+  try {
+    const listing = await fetchWebTree(org, repo, branchName, "")
+    if (!listing || listing.refType !== "branch" || listing.refName !== branchName) return null
+    return listing.currentOid
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Git Refs API でブランチの最新 HEAD コミット SHA を取得する。
+ * Contents: Read-only の PAT でも動作する。
+ */
+async function fetchBranchHeadShaViaApi(org: string, repo: string, branchName: string): Promise<string | null> {
   const encodedBranch = branchName.split("/").map(encodeURIComponent).join("/")
   const result = await fetchGitHubApi(`/repos/${org}/${repo}/git/ref/heads/${encodedBranch}`)
   if (!result.ok) return null
@@ -170,7 +193,7 @@ export function resolvePrRefs(org: string, repo: string, prNumber: string): Prom
 
 /**
  * PR refs のキャッシュをクリアする。
- * key を指定すると該当 PR のみ、省略すると全キャッシュと DrawableService のキャッシュも合わせてクリアする。
+ * key を指定すると該当 PR のみ、省略すると全キャッシュと DrawableService・セッション経路のキャッシュも合わせてクリアする。
  */
 export function clearPrRefsCache(key?: string): void {
   if (key) {
@@ -178,5 +201,6 @@ export function clearPrRefsCache(key?: string): void {
   } else {
     prRefsCache.clear()
     clearDrawableServiceCaches()
+    clearSessionRouteCache()
   }
 }
